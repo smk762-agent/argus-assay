@@ -23,7 +23,7 @@ lists the rules with no check here yet. A new rule goes in as a check plus a row
 | The moderator's or the owner's Approve or Reject enabled on a draft that isn't pending, or that no longer awaits them (rule 1) | `bombadil/spec.ts` `moderatorReviewsOnlyWhenAwaited`, `ownerReviewsOnlyWhenAwaited` |
 | Publish enabled on a draft that isn't approved, or where `/health` has no publish capability | `bombadil/spec.ts` `publishOnlyWhenApprovedAndAble` (the demo's tape has the capability, so the run checks the status half) |
 | A catalogue file offered any step but its next: Approve on a draft, Retire on an approved file | `bombadil/spec.ts` `catalogueOffersOnlyTheValidStep` |
-| The moderator token in the URL, a link, the page's text, a cookie or localStorage while the page runs (rule 4) | `bombadil/spec.ts` `moderatorTokenStaysInTheTab` (a token planted in sessionStorage) |
+| The moderator token in the URL, a link, the page's text, a cookie or localStorage while the page runs (rule 4) | `bombadil/spec.ts` `moderatorTokenStaysInTheTab` (a token planted in sessionStorage; the demo calls no argus-mint, so this covers what the demo's pages do with it, not the live build's requests: those are `rules.test.ts`'s) |
 | A published draft with an enabled field, Customise or Bake | `bombadil/spec.ts` `publishedDraftIsReadOnly` |
 | The selected queue filter's count differing from the rows shown | `bombadil/spec.ts` `queueCountMatchesRows` |
 | A static demo page throwing, logging an error or answering 4xx/5xx as it is used | `bombadil/spec.ts` (Bombadil's default properties) |

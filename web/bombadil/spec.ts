@@ -8,6 +8,8 @@
 // local Chrome or Chromium on PATH):
 //
 //   make -C .. pages
+//   node bombadil/relax-csp.mjs out   # or no page hydrates under Bombadil and every property passes on nothing;
+//                                     # it rewrites out/ in place, so rebuild before using that out/ for anything else
 //   node <a static server for out/ on 127.0.0.1:4173>   # bombadil.yml's "Serve the build" step has one
 //   npx bombadil browser test --headless --no-sandbox --exit-on-violation --time-limit 3m \
 //     --output-path bombadil-output http://127.0.0.1:4173/ bombadil/spec.ts

@@ -14,8 +14,9 @@
 // `files`, the hashes would hold and this file could go.
 //
 //   node bombadil/relax-csp.mjs [outDir]   (after `make pages`)
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const META = /<meta http-equiv="Content-Security-Policy" content="([^"]*)"\/>/;
 const HASH = /\s'sha256-[A-Za-z0-9+/=]+'/g;
@@ -31,16 +32,27 @@ export function relaxed(html) {
   return html.replace(meta[0], `<meta http-equiv="Content-Security-Policy" content="${directives.join("; ")}"/>`);
 }
 
-const out = process.argv[2] ?? "out";
-const files = readdirSync(out, { withFileTypes: true, recursive: true })
-  .filter((e) => e.isFile() && e.name.endsWith(".html"))
-  .map((e) => join(e.parentPath, e.name));
-if (files.length === 0) throw new Error(`relax-csp: no pages in ${out}`);
-for (const file of files) {
+// Only when run as a script (scripts/csp.mjs has the same guard): an import, a test's say, must never rewrite an out/.
+const isMain = () => {
   try {
-    writeFileSync(file, relaxed(readFileSync(file, "utf8")));
-  } catch (e) {
-    throw new Error(`relax-csp: ${file}: ${e instanceof Error ? e.message : e}`);
+    return !!process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
   }
+};
+
+if (isMain()) {
+  const out = process.argv[2] ?? "out";
+  const files = readdirSync(out, { withFileTypes: true, recursive: true })
+    .filter((e) => e.isFile() && e.name.endsWith(".html"))
+    .map((e) => join(e.parentPath, e.name));
+  if (files.length === 0) throw new Error(`relax-csp: no pages in ${out}`);
+  for (const file of files) {
+    try {
+      writeFileSync(file, relaxed(readFileSync(file, "utf8")));
+    } catch (e) {
+      throw new Error(`relax-csp: ${file}: ${e instanceof Error ? e.message : e}`);
+    }
+  }
+  console.log(`relax-csp: ${files.length} page(s), for Bombadil only`);
 }
-console.log(`relax-csp: ${files.length} page(s), for Bombadil only`);
