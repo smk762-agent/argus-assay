@@ -28,13 +28,19 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
   usePathname: () => `/drafts/${nav.id}`,
 }));
-vi.mock("@/components/MintProvider", () => ({ useMint: () => ({ health: { capabilities: {} }, hasToken: false }) }));
+const mint = vi.hoisted(() => ({ health: { capabilities: {} as Record<string, boolean> }, hasToken: false }));
+vi.mock("@/components/MintProvider", () => ({ useMint: () => mint }));
 vi.mock("@/lib/api", async (original) => ({
   ...(await original<typeof import("@/lib/api")>()),
   getDraft: async (id: string) => read(`drafts/${id}.json`),
   getDrafts: async () => read("drafts.json"),
   getFrames: async () => read("frames.json"),
   draftImage: (id: string, which: string) => `/img/${id}/${which}`,
+  frameLayout: async () => ({ width: 1, height: 1, slots: {} }),
+  frameFont: () => "font.ttf",
+  frameOverlay: () => "overlay.png",
+  // argus-mint's answer to a publish: the same draft, published. The record is a published fixture draft's.
+  publishDraft: async (id: string) => ({ ...read(`drafts/${id}.json`), status: "published", published: read(`drafts/${idOf("Brass Butler")}.json`).published }),
 }));
 
 const settle = async () => {
@@ -59,5 +65,33 @@ describe("stepping to another draft", () => {
     expect(el.querySelector("img")?.getAttribute("src")).toBe(`/img/${B}/image`);
     expect(toggle().textContent).toMatch(/Show the unframed render/);
     act(() => root.unmount());
+  });
+});
+
+// #110: Publish stays on the page beside an open card editor. A draft published then kept the editor, with every
+// field and Bake enabled on a card that can no longer change (bombadil/spec.ts publishedDraftIsReadOnly).
+describe("publishing with the card editor open", () => {
+  it("closes the editor: a published draft has no enabled field, Customise or Bake", async () => {
+    const { default: DraftView } = await import("./DraftView");
+    mint.health = { capabilities: { edit_text: true, publish: true } };
+    mint.hasToken = true;
+    const el = document.createElement("div");
+    const root = createRoot(el);
+    nav.id = idOf("Salvage Walker"); // approved, framed
+    await act(async () => root.render(<DraftView />));
+    await settle();
+    const button = (label: string) => [...el.querySelectorAll("button")].find((b) => b.textContent?.trim() === label);
+    const fields = () => [...el.querySelectorAll<HTMLInputElement>("input, textarea, select")].filter((f) => !f.disabled);
+    await act(async () => button("Customise card")!.click());
+    expect(fields().length, "the open editor's fields").toBeGreaterThan(0);
+    expect(button("Pin and sign"), "Publish beside the open editor").toBeDefined();
+    await act(async () => button("Pin and sign")!.click());
+    await settle();
+    expect(el.querySelector("[data-status]")?.getAttribute("data-status")).toBe("published");
+    expect(fields().map((f) => f.tagName)).toEqual([]);
+    expect(["Customise card", "Plain style", "Bake as demo owner", "Sign with wallet and bake"].filter((label) => button(label))).toEqual([]);
+    act(() => root.unmount());
+    mint.health = { capabilities: {} };
+    mint.hasToken = false;
   });
 });

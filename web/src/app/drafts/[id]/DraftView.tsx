@@ -249,6 +249,9 @@ function Draft({ id }: { id: string }) {
   // and its record is the files it was made from rather than a template.
   const teaser = draft.kind === "teaser" && draft.teaser ? draft.teaser : null;
   const framed = Boolean(draft.frame);
+  // Never on a published draft: one published while its editor was open (Publish stays on the page beside it) would
+  // keep every field on, for an edit argus-mint refuses.
+  const editorOpen = editing && d.status !== "published";
   const frameInfo = frames.data?.find((f) => f.frame.id === draft.frame?.id && f.frame.version === draft.frame?.version);
   return (
     <>
@@ -265,7 +268,7 @@ function Draft({ id }: { id: string }) {
                 next={draftHref(pos.next, pos.filter)}
                 n={pos.n}
                 total={pos.total}
-                keys={!editing}
+                keys={!editorOpen}
               />
             ) : null}
           </div>
@@ -273,7 +276,7 @@ function Draft({ id }: { id: string }) {
       >
         {draft.name}
       </PageTitle>
-      {editing && frameInfo && !teaser ? (
+      {editorOpen && frameInfo && !teaser ? (
         <CardEditor
           key={draft.image_sha256}
           d={d}
