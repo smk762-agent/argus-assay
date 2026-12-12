@@ -254,7 +254,8 @@ function Draft({ id }: { id: string }) {
     <>
       <PageTitle
         aside={
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          // data-awaiting: who argus-mint still waits for, as sent. bombadil/spec.ts reads it beside the badge's status.
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2" data-awaiting={d.awaiting.join(" ")}>
             <DraftBadge status={d.status} />
             <DocLink topic="draft-status">What the statuses mean</DocLink>
             {pos ? (

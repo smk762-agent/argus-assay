@@ -19,7 +19,7 @@ const TONE: Record<Tone, string> = {
 export function DraftBadge({ status }: { status: DraftStatus }) {
   const s = DRAFT_STATUS[status];
   return (
-    <Badge className={TONE[s.tone]}>
+    <Badge status={status} className={TONE[s.tone]}>
       <span aria-hidden="true">{s.mark}</span>
       {s.label}
     </Badge>
@@ -29,7 +29,7 @@ export function DraftBadge({ status }: { status: DraftStatus }) {
 export function CatalogueBadge({ status }: { status: CatalogueStatus }) {
   const s = CATALOGUE_STATUS[status];
   return (
-    <Badge className={TONE[s.tone]}>
+    <Badge status={status} className={TONE[s.tone]}>
       <span aria-hidden="true">{s.mark}</span>
       {s.label}
     </Badge>
