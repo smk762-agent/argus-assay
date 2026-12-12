@@ -197,10 +197,13 @@ export const queueCountMatchesRows = always(() => page.current.queueCount === nu
 // ---- Actions ---------------------------------------------------------------------------------
 
 // Once per tab: plants a moderator token where lib/token.ts keeps it (the demo hides the key icon,
-// since its argus-mint checks none), and notes the tape's publish capability and its pages for the
-// extractor. The tape is the one the page itself loads; nothing here leaves the origin.
+// since its argus-mint checks none), remembers a reviewer's name as lib/reviewer.ts does (Approve,
+// Reject and the catalogue decision stay off without one, and random typing rarely fills it), and
+// notes the tape's publish capability and its pages for the extractor. The tape is the one the page
+// itself loads; nothing here leaves the origin.
 const prepare = registerCustomAction("prepare", async (_document, window) => {
   window.sessionStorage.setItem("assay-moderator-token", "bombadil-moderator-token-5f1c9a");
+  window.localStorage.setItem("assay-reviewer", "bombadil");
   const response = await window.fetch("/data-tape/tape.json");
   const tape = (await response.json()) as {
     health: { capabilities: { publish?: boolean } };
