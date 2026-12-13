@@ -19,6 +19,15 @@ lists the rules with no check here yet. A new rule goes in as a check plus a row
 | The moderator token in localStorage, the bundle or a URL (rule 4) | `rules.test.ts` "the moderator token stays in the tab" |
 | The SVG preview's tint drifts from argus-mint's bake (rule 6) | `style.test.ts` "is the same matrix, number for number" |
 | A status shown without its mark and word (rule 7) | `rules.test.ts` "a status has a mark and a word" (no bare `{x.status}` in any `.tsx`) |
+| A status badge on a page without its mark and word, or a queue row without a badge (rule 7) | `bombadil/spec.ts` `statusBadgesHaveMarkAndWord` (CI `bombadil`, on the static demo) |
+| The moderator's or the owner's Approve or Reject enabled on a draft that isn't pending, or that no longer awaits them (rule 1) | `bombadil/spec.ts` `moderatorReviewsOnlyWhenAwaited`, `ownerReviewsOnlyWhenAwaited` |
+| Publish enabled on a draft that isn't approved, or where `/health` has no publish capability | `bombadil/spec.ts` `publishOnlyWhenApprovedAndAble` (the demo's tape has the capability, so the run checks the status half) |
+| A catalogue file offered any step but its next: Approve on a draft, Retire on an approved file | `bombadil/spec.ts` `catalogueOffersOnlyTheValidStep` |
+| The moderator token in the URL, a link, the page's text, a cookie or localStorage while the page runs (rule 4) | `bombadil/spec.ts` `moderatorTokenStaysInTheTab` (a token planted in sessionStorage; the demo calls no argus-mint, so this covers what the demo's pages do with it, not the live build's requests: those are `rules.test.ts`'s) |
+| A published draft with an enabled field, Customise or Bake | `bombadil/spec.ts` `publishedDraftIsReadOnly` |
+| The selected queue filter's count differing from the rows shown | `bombadil/spec.ts` `queueCountMatchesRows` |
+| A static demo page throwing, logging an error or answering 4xx/5xx as it is used | `bombadil/spec.ts` (Bombadil's default properties) |
+| A docs page left by a client navigation (Back would render its article on the client, which the demo's Trusted Types refuse) | `Shell.test.tsx` "leaves a docs page by full page loads" |
 | An overlay other than `components/Modal.tsx` | `rules.test.ts` "overlays are components/Modal.tsx" |
 | An edit to `web/vendor/dh/` | CI `dh-shared` (`sync-shared.mjs --check`) |
 | The hosted demo calls argus-mint | `check-static.mjs` (CI `pages`; argus-mint's address in no page but `/docs` prose); `static.test.ts` "reads only the tape" |
