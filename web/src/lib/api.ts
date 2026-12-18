@@ -67,10 +67,12 @@ export async function readError(response: Response): Promise<string> {
 }
 
 let healthMemo: Health | null = null;
+/** A test may pin `/health` with resetHealthMemo. A real write always reads it again. */
+let healthPinned = false;
 
-/** Every write checks the last `/health` first, so a refused write never reaches the wire. */
+/** Every write reads `/health` again, so a capability that changed, or a failed read, cannot ride on a stale memo. */
 async function requireCapability(capability: keyof Capabilities): Promise<void> {
-  const health = healthMemo ?? (await getHealth());
+  const health = healthPinned && healthMemo ? healthMemo : await getHealth();
   if (!health.capabilities[capability]) throw new CapabilityRefused(capability);
 }
 
@@ -126,8 +128,10 @@ async function post<T>(path: string, body: unknown, auth: boolean): Promise<T> {
 }
 
 export async function getHealth(): Promise<Health> {
-  healthMemo = await getJson<Health>("/health");
-  return healthMemo;
+  healthPinned = false;
+  const health = await getJson<Health>("/health");
+  healthMemo = health;
+  return health;
 }
 
 export const imageUrl = (path: string): string => `${mintUrl()}${path}`;
@@ -388,7 +392,8 @@ export async function previewFrame(
   return URL.createObjectURL(await response.blob());
 }
 
-/** For tests: forget the memoised `/health`. */
+/** For tests: forget the memoised `/health`, or pin one so a write does not fetch. */
 export function resetHealthMemo(health: Health | null = null): void {
   healthMemo = health;
+  healthPinned = health !== null;
 }

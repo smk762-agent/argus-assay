@@ -70,8 +70,7 @@ What is real and what isn't:
 
 **Text checks (darkroom `/preflight`, no GPU render):**
 - 22 bios.
-- 9 project texts, as in phase 1.
-- The teaser links v2's 2 alt texts, judged again because v2 is a new file: about 33 checks in all.
+- 9 project texts and the teaser links v2's 2 alt texts (11), plus the 22 bios: 33 checks. This is the `cb910c6` re-record. Phase 1 above counts the current project's 10 texts, alt texts included, and is not this total.
 
 **Not in this recording:**
 - curator, lens, forge and proof (no training step).
@@ -114,7 +113,7 @@ Recorded with `--real --cache --reject-notes`. The wire schema and the imported 
 | Card images | Baked by argus-mint (Pillow) in the `card-green` frame | Real |
 | Reviews | Moderator `moderator-1`; owner signatures (SIWE) from Anvil's public default account #2 | Real flow, public test key |
 | Pins | `LocalPinner`: CIDs computed locally, nothing on IPFS | Stand-in |
-| Voucher | EIP-712, signed by Anvil's public default account #1, for the demo Card contract's address on Base Sepolia (chain id 84532) | Real signature, test key, never submitted |
+| Voucher | EIP-712, signed by Anvil's public default account #1, for the demo Card contract's address on Base Sepolia (chain id 84532). That account is a published key and must hold no role on the contract: confirm that on the contract before a recording, and never grant it the signer role. A card that is actually minted uses a fresh throwaway signer (Chain, below) | Real signature, published test key, never submitted |
 
 Nothing in it was pinned or minted. The addresses it carries are on the allowlist in `scripts/make_tape.mjs`, each with its reason. The tape refuses any other address, and anything that looks like a key, a token, an RPC URL, a LAN address, an internal hostname or a home path.
 
@@ -181,7 +180,7 @@ What `--real` does:
   - The SDXL finetunes inherit CreativeML Open RAIL++-M, plus each author's own terms on Civitai.
   - FLUX.1 [dev] is under Black Forest Labs' non-commercial licence (only in the library's existing images).
   - The card frame fonts are SIL OFL.
-- **Time:** about half a minute per image. Six renders and a retry or two is 3 to 5 minutes, plus model loads.
+- **Time:** about half a minute per image. Twenty-two renders at 1152×896, plus a retry or two, is about 11 minutes when the cache holds none of them, plus model loads. `--cache` skips the ones already recorded.
 - **Cost:** the GPU host's power only.
 
 Not part of `make record` (it keeps local pins and the test-key voucher), and each needs its own approval:
@@ -211,9 +210,9 @@ Not part of `make record` (it keeps local pins and the test-key voucher), and ea
 | Step | GPU time | Cost |
 |---|---|---|
 | Bios (15 to 25 calls, text checks) | 1 to 3 min | none |
-| Renders (6, plus retries) | 3 to 5 min | GPU host power |
+| Renders (22 at 1152×896, plus retries; fewer when `--cache` already holds them) | about 11 min when none are cached | GPU host power |
 | Model loads (SDXL and the 12B model, more if they can't share VRAM and swap per card) | 1 to 5 min | none |
-| **Total** | **about 10 min (6 to 15)** | GPU host power |
+| **Total** | **about 15 min when the cache is empty (the 22 renders are most of it); less with `--cache`** | GPU host power |
 | Pins (optional) | none | none (Kubo or the Pinata free tier) |
 | Chain (optional, testnet) | none; about 5 min | none (faucet ETH) |
 | Tape, pages and checks | none; about half an hour of work | none |
