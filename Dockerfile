@@ -15,6 +15,9 @@ WORKDIR /app
 ENV NODE_ENV=production
 # The port next listens on; compose publishes the same number so the logs match the URL.
 ENV PORT=3108
+# Every interface inside the container, so the published port reaches next. On the host,
+# `npm start` stays on loopback unless ASSAY_BIND is set (pack-argus-assay-e5e68742ce).
+ENV ASSAY_BIND=0.0.0.0
 # Run as the image's unprivileged `node` user, not root. It owns /app so next can write .next/cache.
 COPY --from=build --chown=node:node /app ./
 USER node

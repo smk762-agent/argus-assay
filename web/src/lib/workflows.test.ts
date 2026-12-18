@@ -10,6 +10,11 @@ import { describe, expect, it } from "vitest";
 const dir = join(__dirname, "..", "..", "..", ".github", "workflows");
 const workflows = readdirSync(dir).filter((f) => /\.ya?ml$/.test(f));
 
+/** The top-level `permissions:` block only: the next line that is not indented ends it. */
+function topLevelPermissions(text: string): string {
+  return text.match(/^permissions:[ \t]*\n((?:[ \t]+\S.*\n)*)/m)?.[1] ?? "";
+}
+
 describe("workflows", () => {
   it("pin every third-party action to a commit sha", () => {
     expect(workflows.length).toBeGreaterThan(0);
@@ -24,9 +29,15 @@ describe("workflows", () => {
   it("set the token's permissions at the top, contents read unless a job needs more", () => {
     for (const file of workflows) {
       const text = readFileSync(join(dir, file), "utf8");
-      expect(text, `${file} has no top-level permissions`).toMatch(/^permissions:\s*\n(?:\s+\S.*\n)*?\s+contents:\s*read\b/m);
+      expect(topLevelPermissions(text), `${file} has no top-level contents: read`).toMatch(/^[ \t]+contents:[ \t]*read\b/m);
       expect(text, `${file} grants write-all`).not.toMatch(/^\s*permissions:\s*write-all/m);
     }
+  });
+
+  // pack-argus-assay-34ef6b6e9a: a job's `contents: read` does not stand in for the top-level block.
+  it("does not treat a job's contents: read as the top-level permission", () => {
+    const text = ["permissions:", "  id-token: write", "", "jobs:", "  build:", "    permissions:", "      contents: read", ""].join("\n");
+    expect(topLevelPermissions(text)).not.toMatch(/^[ \t]+contents:[ \t]*read\b/m);
   });
 
   // pack-argus-assay-f7743737b7: a release tag deploys to production only after CI has passed on its commit.

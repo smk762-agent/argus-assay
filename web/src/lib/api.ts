@@ -67,10 +67,16 @@ export async function readError(response: Response): Promise<string> {
 }
 
 let healthMemo: Health | null = null;
+/** A health a test supplied. A health read from the server is read again on the next write. */
+let healthPinned = false;
 
-/** Every write checks the last `/health` first, so a refused write never reaches the wire. */
+/**
+ * Every write checks `/health` before it is sent. A result read from the server is read again,
+ * so a capability that changed is seen (pack-argus-assay-4cae5e306c). A health a test supplied
+ * stands until the next read.
+ */
 async function requireCapability(capability: keyof Capabilities): Promise<void> {
-  const health = healthMemo ?? (await getHealth());
+  const health = healthPinned && healthMemo ? healthMemo : await getHealth();
   if (!health.capabilities[capability]) throw new CapabilityRefused(capability);
 }
 
@@ -126,6 +132,7 @@ async function post<T>(path: string, body: unknown, auth: boolean): Promise<T> {
 }
 
 export async function getHealth(): Promise<Health> {
+  healthPinned = false;
   healthMemo = await getJson<Health>("/health");
   return healthMemo;
 }
@@ -388,7 +395,8 @@ export async function previewFrame(
   return URL.createObjectURL(await response.blob());
 }
 
-/** For tests: forget the memoised `/health`. */
+/** For tests: supply the `/health` a write should see, or forget it. A supplied health is not re-read. */
 export function resetHealthMemo(health: Health | null = null): void {
   healthMemo = health;
+  healthPinned = health !== null;
 }

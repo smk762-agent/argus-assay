@@ -23,12 +23,31 @@ function makePublished(text: string): string[] {
  * address check rather than being skipped.
  */
 function composePublished(text: string): string[] {
-  return [...text.matchAll(/^\s*ports:\n((?:\s*(?:#.*|- .*)\n)+)/gm)].flatMap((m) =>
-    [...m[1].matchAll(/^\s*- (.*)$/gm)].map((e) => {
-      const entry = e[1].match(/^(?:"([^"]*)"|'([^']*)'|([^\s"'#]+))\s*(?:#.*)?$/);
-      return entry ? (entry[1] ?? entry[2] ?? entry[3]) : e[1];
-    }),
-  );
+  const norm = text.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  const out: string[] = [];
+  for (const m of norm.matchAll(/^([ \t]*)ports:[ \t]*([^\n]*)$/gm)) {
+    const indent = m[1].length;
+    const inline = m[2].replace(/#.*$/, "").trim();
+    // Flow style (`ports: ["0.0.0.0:1:1"]`) or any other inline value is unreadable, so the address
+    // check fails instead of the port being skipped (pack-argus-assay-ca596923e2).
+    if (inline) {
+      out.push(inline);
+      continue;
+    }
+    const lines = norm.slice((m.index ?? 0) + m[0].length + 1).split("\n");
+    for (const line of lines) {
+      if (line.trim() === "" || /^[ \t]*#/.test(line)) continue;
+      if ((line.match(/^[ \t]*/)?.[0].length ?? 0) <= indent) break;
+      const item = line.match(/^[ \t]*-[ \t]+(.*)$/);
+      if (!item) {
+        out.push(line.trim());
+        continue;
+      }
+      const entry = item[1].match(/^(?:"([^"]*)"|'([^']*)'|([^\s"'#]+))\s*(?:#.*)?$/);
+      out.push(entry ? (entry[1] ?? entry[2] ?? entry[3]) : item[1]);
+    }
+  }
+  return out;
 }
 
 describe("running assay locally", () => {
@@ -70,6 +89,10 @@ describe("running assay locally", () => {
       "",
     ].join("\n");
     expect(composePublished(yaml)).toEqual(["127.0.0.1:1:1", "0.0.0.0:2:2", "0.0.0.0:3:3", "0.0.0.0:4:4", "target: 5"]);
+    // pack-argus-assay-ca596923e2: a flow list, a comment on the key, and CRLF are not skipped.
+    expect(composePublished('services:\n  web:\n    ports: ["0.0.0.0:9:9"]\n')).toEqual(['["0.0.0.0:9:9"]']);
+    expect(composePublished('services:\n  web:\n    ports:  # web\n      - "127.0.0.1:8:8"\n')).toEqual(["127.0.0.1:8:8"]);
+    expect(composePublished('services:\r\n  web:\r\n    ports:\r\n      - "127.0.0.1:7:7"\r\n')).toEqual(["127.0.0.1:7:7"]);
   });
 
   // pack-argus-assay-c441300dcb: the mock's origins follow the port assay is served on, not a fixed 3108.
@@ -83,5 +106,15 @@ describe("running assay locally", () => {
     expect(makefile).toMatch(/^TAPE_URL = \/\$\(patsubst web\/public\/%,%,\$\(TAPE_DIR\)\)$/m);
     expect(makefile).toMatch(/ifeq \(\$\(filter web\/public\/%,\$\(TAPE_DIR\)\),\)\n\$\(error TAPE_DIR must be under web\/public\//);
     expect(makefile).toMatch(/NEXT_PUBLIC_ASSAY_TAPE_URL=\$\(TAPE_URL\) /);
+  });
+
+  // pack-argus-assay-295b06478c: `make clean` must not rm -rf a path the caller points outside the repo.
+  it("refuses to clean a path outside the repo", () => {
+    expect(makefile).toMatch(
+      /ifneq \(\$\(filter clean,\$\(MAKECMDGOALS\)\),\)\nifeq \(\$\(filter web\/public\/%,\$\(TAPE_DIR\)\),\)\n\$\(error TAPE_DIR must be under web\/public\/ for `make clean`/,
+    );
+    expect(makefile).toMatch(/\$\(error TAPE_DIR must not contain \.\. \(\$\(TAPE_DIR\)\)\)/);
+    expect(makefile).toMatch(/\$\(error DRY_OUT must stay inside the repo, not \$\(DRY_OUT\)\)/);
+    expect(makefile).toMatch(/\$\(error DRY_OUT must not contain \.\. \(\$\(DRY_OUT\)\)\)/);
   });
 });

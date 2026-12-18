@@ -86,6 +86,33 @@ describe("the tape", () => {
     expect(checkPublic(json([{ hash: k }]), "keys.json").join()).toMatch(/may be a key/);
     expect(checkPublic(json({ draft: { hash: `${k} ${k}` } }), "tape").join()).toMatch(/may be a key/);
     expect(checkPublic(json({ keys: [k] }), "tape").join()).toMatch(/a list in keys.* may be a key/);
+    // pack-argus-assay-6a3a10cf87: a 32-byte value used as an object key is a key, not a hash field.
+    expect(checkPublic(json({ [`0x${"ab".repeat(32)}`]: "x" }), "tape").join()).toMatch(/object key.*may be a key/);
+  });
+
+  // pack-argus-assay-2880ce53f0: the bytes that were checked are the bytes that get published.
+  it("keeps the checked image bytes after the file on disk changes", () => {
+    const maker = readFileSync(fileURLToPath(new URL("../../../scripts/make_tape.mjs", import.meta.url)), "utf8");
+    expect(maker).not.toMatch(/cpSync\(/);
+    expect(maker).toMatch(/for \(const \[rel, buf\] of copies\)/);
+    const dir = mkdtempSync(join(tmpdir(), "assay-tape-"));
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+    try {
+      writeFileSync(join(dir, "health.json"), '{"version":"t"}\n');
+      writeFileSync(join(dir, "drafts.json"), '{"items":[]}\n');
+      writeFileSync(join(dir, "samples.json"), '{"items":[]}\n');
+      writeFileSync(join(dir, "frames.json"), "[]\n");
+      writeFileSync(join(dir, "templates.json"), "[]\n");
+      writeFileSync(join(dir, "bios.json"), "[]\n");
+      writeFileSync(join(dir, "dot.png"), png);
+      const tape = buildTape(dir) as { copies?: Map<string, Buffer> };
+      expect(tape.copies).toBeInstanceOf(Map);
+      expect(Buffer.compare(tape.copies!.get("dot.png")!, png)).toBe(0);
+      writeFileSync(join(dir, "dot.png"), Buffer.from("changed-after-the-check"));
+      expect(Buffer.compare(tape.copies!.get("dot.png")!, png)).toBe(0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   // pack-argus-assay-f300170f72: the scan reads the whole file, so nothing rides after IEND, a scan or EOI unread.
