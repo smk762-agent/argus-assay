@@ -9,8 +9,9 @@
 // writing anything it refuses:
 //   - any 0x address that isn't on ADDRESSES below, each with the reason it may be shown
 //   - anything that looks like a key, token, RPC URL, LAN address, internal hostname or home path
-//   - an image carrying text metadata (checkBinary: a PNG text or EXIF chunk, which a ComfyUI render fills
-//     with its prompt and workflow; a JPEG's EXIF, XMP, IPTC or comment), and the above in a font's names
+//   - an image carrying metadata outside a small allowlist (checkBinary: PNG chunks other than the image
+//     itself and a few colour and density chunks; a JPEG segment other than JFIF, an ICC profile, or Adobe),
+//     and the above in a font's names
 // It also refuses a bio that doesn't fill its card's bio box, or that repeats another card's
 // (checkBios; the numbers are scripts/bio_fit.json's). The fixture's provenance.json, written by
 // scripts/record_demo.py, gives the tape's kind (sample or recorded) and note; the flags override it.
@@ -126,7 +127,13 @@ export function checkPublic(text, where) {
 }
 
 /** PNG chunks and JPEG segments that carry text: a render's prompt and workflow, EXIF, XMP, IPTC, a comment. */
-const PNG_TEXT = new Set(["tEXt", "zTXt", "iTXt", "eXIf"]);
+/**
+ * PNG chunks the tape may publish. Anything else (tEXt, a private chunk, a C2PA manifest) can carry
+ * text, so it is refused. Critical chunks are the image itself. tIME is a 7-byte timestamp, not text;
+ * one fixture PNG carries it.
+ */
+const PNG_CRITICAL = new Set(["IHDR", "PLTE", "IDAT", "IEND"]);
+const PNG_ALLOWED = new Set(["gAMA", "cHRM", "sRGB", "iCCP", "pHYs", "bKGD", "tRNS", "sBIT", "tIME"]);
 const JPEG_TEXT = { 0xe1: "an EXIF or XMP segment (APP1)", 0xed: "an IPTC segment (APP13)", 0xfe: "a comment (COM)" };
 
 /**
@@ -145,7 +152,7 @@ export function checkBinary(buf, where) {
       const end = o + 12 + buf.readUInt32BE(o);
       const type = buf.toString("latin1", o + 4, o + 8);
       if (end > buf.length) break;
-      if (PNG_TEXT.has(type)) problems.push(`${where}: carries a ${type} chunk (text metadata); strip it before recording`);
+      if (!PNG_CRITICAL.has(type) && !PNG_ALLOWED.has(type)) problems.push(`${where}: carries a ${type} chunk (not on the metadata allowlist); strip it before recording`);
       ended = type === "IEND";
       o = end;
     }
@@ -170,6 +177,10 @@ export function checkBinary(buf, where) {
       const end = o + 2 + buf.readUInt16BE(o + 2);
       if (end > buf.length) break;
       if (marker in JPEG_TEXT) problems.push(`${where}: carries ${JPEG_TEXT[marker]} (text metadata); strip it before recording`);
+      else if (marker >= 0xe0 && marker <= 0xef && marker !== 0xe0 && marker !== 0xee) {
+        const label = buf.toString("latin1", o + 4, Math.min(end, o + 16));
+        if (marker !== 0xe2 || !label.startsWith("ICC_PROFILE")) problems.push(`${where}: carries a JPEG APP${marker - 0xe0} segment (${label || "metadata"}); strip it before recording`);
+      }
       o = end;
       if (marker === 0xda) {
         // Entropy-coded data, up to the next marker that isn't a stuffed 0x00 or a restart (RST0-7).
