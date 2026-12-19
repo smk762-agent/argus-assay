@@ -61,6 +61,22 @@ ifeq ($(filter web/public/%,$(TAPE_DIR)),)
 $(error TAPE_DIR must be under web/public/ for `make pages`, not $(TAPE_DIR))
 endif
 endif
+# `clean` removes these overridable paths. A value that leaves the repo is refused before rm -rf
+# (pack-argus-assay-295b06478c).
+ifneq ($(filter clean,$(MAKECMDGOALS)),)
+ifeq ($(filter web/public/%,$(TAPE_DIR)),)
+$(error TAPE_DIR must be under web/public/ for `make clean`, not $(TAPE_DIR))
+endif
+ifneq ($(findstring ..,$(TAPE_DIR)),)
+$(error TAPE_DIR must not contain .. ($(TAPE_DIR)))
+endif
+ifneq ($(filter /%,$(DRY_OUT)),)
+$(error DRY_OUT must stay inside the repo, not $(DRY_OUT))
+endif
+ifneq ($(findstring ..,$(DRY_OUT)),)
+$(error DRY_OUT must not contain .. ($(DRY_OUT)))
+endif
+endif
 # The demo's origin: og:image and og:url are absolute (web/src/lib/siteMetadata.ts); unset, the share card is left out.
 SITE_URL ?= https://assay.dragonhound.dev
 

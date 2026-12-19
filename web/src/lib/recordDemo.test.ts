@@ -1,4 +1,7 @@
-/** scripts/record_demo.py and the recording doc, read as source. */
+/**
+ * scripts/record_demo.py and the recording doc, read as source.
+ * The demo recorder: error responses, a second authoring, and a superseded moderator note.
+ */
 import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
@@ -7,6 +10,24 @@ const py = readFileSync(new URL("../../../scripts/record_demo.py", import.meta.u
 const doc = readFileSync(new URL("../../../docs/demo-recording.md", import.meta.url), "utf8");
 
 describe("record_demo.py", () => {
+  // pack-argus-assay-7f242c0a22
+  it("refuses an error response before writing it into the fixture", () => {
+    expect(py).toMatch(/if response\.status_code != 200:\n\s+sys\.exit\(f"recording \{path\}: HTTP \{response\.status_code\}/);
+  });
+
+  // pack-argus-assay-078f1c83d4
+  it("copies project frames again when the destination is already there", () => {
+    expect(py).toMatch(/copytree\([\s\S]*?dirs_exist_ok=True\)/);
+  });
+
+  // pack-argus-assay-b1ba926e7b
+  it("keeps a moderator note when the card's art changes", () => {
+    expect(py).not.toMatch(/txt\.unlink/);
+    expect(py).toMatch(/txt\.name \+ "\.bak"/);
+    expect(doc).not.toMatch(/deletes that note/);
+    expect(doc).toMatch(/\.txt\.bak/);
+  });
+
   it("stops when the portrait library has no entries", () => {
     expect(py).toMatch(/has no entries, so there is no default model/);
   });

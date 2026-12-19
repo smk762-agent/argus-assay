@@ -16,7 +16,7 @@
 // (checkBios; the numbers are scripts/bio_fit.json's). The fixture's provenance.json, written by
 // scripts/record_demo.py, gives the tape's kind (sample or recorded) and note; the flags override it.
 // docs/demo-recording.md says how the fixture is recorded.
-import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readLayers } from "./mock_teasers.mjs";
@@ -97,7 +97,12 @@ function strayBytes32(json, root) {
   const stray = [];
   const visit = (v, field, parent) => {
     if (Array.isArray(v)) for (const x of v) visit(x, null, `${field ?? parent}[]`);
-    else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) visit(x, k, field ?? parent);
+    else if (v && typeof v === "object")
+      for (const [k, x] of Object.entries(v)) {
+        // A 32-byte value used as a property name is never a hash field (pack-argus-assay-6a3a10cf87).
+        for (const m of k.matchAll(BYTES32)) stray.push({ value: m[0], at: `an object key in ${field ?? parent}` });
+        visit(x, k, field ?? parent);
+      }
     else if (typeof v === "string")
       for (const m of v.matchAll(BYTES32)) {
         const at = field && Object.hasOwn(HASH_AT, field) && HASH_AT[field].includes(parent) && m[0] === v;
@@ -436,7 +441,15 @@ export function buildTape(fixtureDir, { kind, note } = {}) {
     problems.push(...checkPublic(text, relative(fixtureDir, file)));
     if (file.endsWith(".json")) problems.push(...checkSpoilers(JSON.parse(text), relative(fixtureDir, file)));
   }
-  for (const file of walk(fixtureDir).filter((f) => COPIED.test(f))) problems.push(...checkBinary(readFileSync(file), relative(fixtureDir, file)));
+  // The bytes checked here are the bytes written later (pack-argus-assay-2880ce53f0). A file that changes
+  // on disk between the check and the copy is not what gets published.
+  const copies = new Map();
+  for (const file of walk(fixtureDir).filter((f) => COPIED.test(f))) {
+    const rel = relative(fixtureDir, file).split("\\").join("/");
+    const buf = readFileSync(file);
+    copies.set(rel, buf);
+    problems.push(...checkBinary(buf, rel));
+  }
   if (problems.length) throw new Error(`refusing to make a public tape, ${problems.length} problem(s)\n  ${problems.join("\n  ")}`);
 
   const health = read("health.json");
@@ -458,10 +471,7 @@ export function buildTape(fixtureDir, { kind, note } = {}) {
   ];
   const bioProblems = checkBios(bios);
   if (bioProblems.length) throw new Error(`refusing to make the tape, ${bioProblems.length} bio problem(s) (scripts/bio_fit.json)\n  ${bioProblems.join("\n  ")}`);
-  const files = walk(fixtureDir)
-    .filter((f) => COPIED.test(f))
-    .map((f) => relative(fixtureDir, f).split("\\").join("/"))
-    .sort();
+  const files = [...copies.keys()].sort();
   const tape = {
     format: "argus-assay-tape",
     version: 1,
@@ -481,6 +491,7 @@ export function buildTape(fixtureDir, { kind, note } = {}) {
   // The last gate: the tape as written, which also holds what came from no fixture file (a --note flag).
   const last = [...checkPublic(JSON.stringify(tape), "tape"), ...checkSpoilers(tape, "tape")];
   if (last.length) throw new Error(`refusing to make a public tape, ${last.length} problem(s)\n  ${last.join("\n  ")}`);
+  Object.defineProperty(tape, "copies", { value: copies, enumerable: false, writable: true, configurable: true });
   return tape;
 }
 
@@ -495,8 +506,17 @@ function main() {
   refuseOutput(out, fixture, ROOT);
   rmSync(out, { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
-  for (const f of tape.files) cpSync(join(fixture, f), join(out, f));
-  writeFileSync(join(out, "tape.json"), JSON.stringify(tape) + "\n");
+  const copies = tape.copies;
+  if (!(copies instanceof Map)) throw new Error("internal error: the tape has no checked copies");
+  for (const [rel, buf] of copies) {
+    if (rel.split("/").some((part) => part === "" || part === "." || part === "..")) throw new Error(`refusing to copy ${rel}`);
+    const dest = join(out, rel);
+    mkdirSync(dirname(dest), { recursive: true });
+    writeFileSync(dest, buf);
+  }
+  const published = { ...tape };
+  delete published.copies;
+  writeFileSync(join(out, "tape.json"), JSON.stringify(published) + "\n");
   console.log(`make_tape: ${tape.provenance.kind} tape in ${relative(ROOT, out)}/ (${tape.drafts.length} drafts, ${tape.samples.length} sample job(s), ${tape.files.length} files)`);
 }
 

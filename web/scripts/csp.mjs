@@ -20,7 +20,7 @@
 //
 //   node scripts/csp.mjs [outDir]   (run by `npm run build:pages`)
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -148,6 +148,13 @@ const isMain = () => {
 if (isMain()) {
   const out = process.argv[2] ?? "out";
   if (process.env.NEXT_PUBLIC_ASSAY_STATIC !== "1" && process.env.ASSAY_STATIC !== "1") {
+    // An out/ that already holds pages is a deploy. Skipping here would ship them with no CSP
+    // and a green exit (pack-argus-assay-5759ae7045). An empty directory is not a deploy.
+    const pages = existsSync(out) ? htmlFiles(out) : [];
+    if (pages.length) {
+      console.error(`csp: ${pages.length} page(s) in ${out} but this is not the static demo build; refusing to ship pages with no Content-Security-Policy`);
+      process.exit(1);
+    }
     console.log("csp: skipped (not the static demo build)");
   } else {
     sameOriginTape(process.env.NEXT_PUBLIC_ASSAY_TAPE_URL);

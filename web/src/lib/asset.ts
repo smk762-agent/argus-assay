@@ -7,6 +7,16 @@
  * can't start the slug, and a name with no letter or digit at all gets a random slug instead. argus-mint hashes the key's UTF-8, so any
  * script is a valid key.
  */
+/**
+ * A seed the new-draft form may send. Empty, partial (`-`, `e`) and non-integers are null, so they
+ * never become JSON `null` (pack-argus-assay-0a336b74be).
+ */
+export function draftSeed(raw: string): number | null {
+  if (!/^(?:0|[1-9]\d*)$/.test(raw)) return null;
+  const n = Number(raw);
+  return Number.isSafeInteger(n) ? n : null;
+}
+
 export function defaultAsset(name: string, seed: number, random: () => string = randomSlug): string {
   const slug = name
     .trim()

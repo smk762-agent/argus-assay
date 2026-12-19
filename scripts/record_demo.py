@@ -600,7 +600,16 @@ def reject_note(c: TestClient, draft_id: str, name: str, notes: Path | None) -> 
         print(f"  {name}: the moderator's note for this render is in {txt}", file=sys.stderr)
         return txt.read_text().strip()
     notes.mkdir(parents=True, exist_ok=True)
-    txt.unlink(missing_ok=True)
+    if txt.is_file():
+        # The note was written for a different render. Keep it; a dry run must not destroy it
+        # (pack-argus-assay-b1ba926e7b).
+        bak = txt.with_name(txt.name + ".bak")
+        n = 1
+        while bak.exists():
+            n += 1
+            bak = txt.with_name(f"{txt.name}.{n}.bak")
+        txt.replace(bak)
+        print(f"  {name}: art changed; kept the previous note at {bak}", file=sys.stderr)
     sha.write_text(art)
     png.write_bytes(c.get(f"/drafts/{draft_id}/image").content)
     print(f"  waiting for the moderator's note on {name} in {txt} (the card is {png})", file=sys.stderr)
@@ -640,7 +649,7 @@ def author_project(c: TestClient, src: Path, by: str, projects_dir: Path) -> Non
     into the project's directory as files, each marked approved for the recording like the global frames."""
     if (src / "frames").is_dir():
         dst = projects_dir / PROJECT / "frames"
-        shutil.copytree(src / "frames", dst, ignore=shutil.ignore_patterns("*.yaml", "*.yml", "src"))
+        shutil.copytree(src / "frames", dst, ignore=shutil.ignore_patterns("*.yaml", "*.yml", "src"), dirs_exist_ok=True)
         for f in sorted((src / "frames").glob("*.yaml")):
             approved(f, dst / f.name, by)
     files = [("project", src / "project.yaml")]
@@ -1016,7 +1025,10 @@ def main(a: argparse.Namespace) -> None:
             (stage / "drafts").mkdir()
 
             def dump(rel: str, path: str) -> object:
-                data = c.get(path).json()
+                response = c.get(path)
+                if response.status_code != 200:
+                    sys.exit(f"recording {path}: HTTP {response.status_code} {response.text[:300]}")
+                data = response.json()
                 (stage / rel).write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
                 return data
 

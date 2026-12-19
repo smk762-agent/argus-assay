@@ -1,6 +1,6 @@
 // scripts/csp.mjs, the static demo's post-build CSP step: it must run however `node` was pointed at it.
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,6 +18,18 @@ describe("scripts/csp.mjs", () => {
       const env = { ...process.env, ASSAY_STATIC: "", NEXT_PUBLIC_ASSAY_STATIC: "" };
       // Not the static build, so it says so and writes nothing; silence would mean it never ran.
       expect(execFileSync(process.execPath, [link, dir], { env, encoding: "utf8" })).toMatch(/csp: skipped/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  // pack-argus-assay-5759ae7045: pages already in out/ are a deploy. Skipping the CSP must not exit 0.
+  it("refuses to leave exported pages without a CSP", () => {
+    const dir = mkdtempSync(join(tmpdir(), "assay-csp-"));
+    try {
+      writeFileSync(join(dir, "index.html"), "<!DOCTYPE html><html><head></head><body></body></html>");
+      const env = { ...process.env, ASSAY_STATIC: "", NEXT_PUBLIC_ASSAY_STATIC: "" };
+      expect(() => execFileSync(process.execPath, [CSP, dir], { env, encoding: "utf8" })).toThrow(/refusing to ship pages with no Content-Security-Policy/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

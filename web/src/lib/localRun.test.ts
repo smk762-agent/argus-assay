@@ -30,7 +30,7 @@ function composePublished(text: string): string[] {
     const indent = m[1].length;
     const inline = m[2].replace(/#.*$/, "").trim();
     // Flow style (`ports: ["0.0.0.0:1:1"]`) or any other inline value is unreadable, so the address
-    // check fails instead of the port being skipped.
+    // check fails instead of the port being skipped (pack-argus-assay-ca596923e2).
     if (inline) {
       out.push(inline);
       continue;
@@ -111,6 +111,16 @@ describe("running assay locally", () => {
     expect(makefile).toMatch(/^TAPE_URL = \/\$\(patsubst web\/public\/%,%,\$\(TAPE_DIR\)\)$/m);
     expect(makefile).toMatch(/ifeq \(\$\(filter web\/public\/%,\$\(TAPE_DIR\)\),\)\n\$\(error TAPE_DIR must be under web\/public\//);
     expect(makefile).toMatch(/NEXT_PUBLIC_ASSAY_TAPE_URL=\$\(TAPE_URL\) /);
+  });
+
+  // pack-argus-assay-295b06478c: `make clean` must not rm -rf a path the caller points outside the repo.
+  it("refuses to clean a path outside the repo", () => {
+    expect(makefile).toMatch(
+      /ifneq \(\$\(filter clean,\$\(MAKECMDGOALS\)\),\)\nifeq \(\$\(filter web\/public\/%,\$\(TAPE_DIR\)\),\)\n\$\(error TAPE_DIR must be under web\/public\/ for `make clean`/,
+    );
+    expect(makefile).toMatch(/\$\(error TAPE_DIR must not contain \.\. \(\$\(TAPE_DIR\)\)\)/);
+    expect(makefile).toMatch(/\$\(error DRY_OUT must stay inside the repo, not \$\(DRY_OUT\)\)/);
+    expect(makefile).toMatch(/\$\(error DRY_OUT must not contain \.\. \(\$\(DRY_OUT\)\)\)/);
   });
 
   it("does not turn the fixture mock on in the example env", () => {
