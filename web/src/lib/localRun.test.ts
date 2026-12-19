@@ -11,7 +11,7 @@ const compose = readFileSync(new URL("../../../docker-compose.yaml", import.meta
 
 /**
  * Each address a `docker run` in the Makefile publishes on, however it is spelled: `-p x`, `-p=x`, `-px`,
- * `--publish x` or `--publish=x` (pack-argus-assay-f98582d771, pack-argus-assay-d7c14fb7f9).
+ * `--publish x` or `--publish=x` (pack-argus-assay-f98582d771, pack-argus-assay-d7c14fb7f9, pack-argus-assay-a80cc565ac).
  */
 function makePublished(text: string): string[] {
   return [...text.matchAll(/(?<![\w-])(?:-p(?:=|\s+)?|--publish(?:=|\s+))(\S+)/g)].map((m) => m[1]);
@@ -20,15 +20,35 @@ function makePublished(text: string): string[] {
 /**
  * Each entry of each `ports:` list in a compose file (comment lines between them skipped), quoted or not, with any
  * trailing comment dropped (pack-argus-assay-897a28032e). An entry this can't read comes back whole, so it fails the
- * address check rather than being skipped.
+ * address check rather than being skipped. Flow style, a comment on the key, and CRLF are not skipped
+ * (pack-argus-assay-42ca0143fd).
  */
 function composePublished(text: string): string[] {
-  return [...text.matchAll(/^\s*ports:\n((?:\s*(?:#.*|- .*)\n)+)/gm)].flatMap((m) =>
-    [...m[1].matchAll(/^\s*- (.*)$/gm)].map((e) => {
-      const entry = e[1].match(/^(?:"([^"]*)"|'([^']*)'|([^\s"'#]+))\s*(?:#.*)?$/);
-      return entry ? (entry[1] ?? entry[2] ?? entry[3]) : e[1];
-    }),
-  );
+  const norm = text.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  const out: string[] = [];
+  for (const m of norm.matchAll(/^([ \t]*)ports:[ \t]*([^\n]*)$/gm)) {
+    const indent = m[1].length;
+    const inline = m[2].replace(/#.*$/, "").trim();
+    // Flow style (`ports: ["0.0.0.0:1:1"]`) or any other inline value is unreadable, so the address
+    // check fails instead of the port being skipped.
+    if (inline) {
+      out.push(inline);
+      continue;
+    }
+    const lines = norm.slice((m.index ?? 0) + m[0].length + 1).split("\n");
+    for (const line of lines) {
+      if (line.trim() === "" || /^[ \t]*#/.test(line)) continue;
+      if ((line.match(/^[ \t]*/)?.[0].length ?? 0) <= indent) break;
+      const item = line.match(/^[ \t]*-[ \t]+(.*)$/);
+      if (!item) {
+        out.push(line.trim());
+        continue;
+      }
+      const entry = item[1].match(/^(?:"([^"]*)"|'([^']*)'|([^\s"'#]+))\s*(?:#.*)?$/);
+      out.push(entry ? (entry[1] ?? entry[2] ?? entry[3]) : item[1]);
+    }
+  }
+  return out;
 }
 
 describe("running assay locally", () => {
@@ -74,6 +94,10 @@ describe("running assay locally", () => {
       "",
     ].join("\n");
     expect(composePublished(yaml)).toEqual(["127.0.0.1:1:1", "0.0.0.0:2:2", "0.0.0.0:3:3", "0.0.0.0:4:4", "target: 5"]);
+    // pack-argus-assay-42ca0143fd: a flow list, a comment on the key, and CRLF are not skipped.
+    expect(composePublished('services:\n  web:\n    ports: ["0.0.0.0:9:9"]\n')).toEqual(['["0.0.0.0:9:9"]']);
+    expect(composePublished('services:\n  web:\n    ports:  # web\n      - "127.0.0.1:8:8"\n')).toEqual(["127.0.0.1:8:8"]);
+    expect(composePublished('services:\r\n  web:\r\n    ports:\r\n      - "127.0.0.1:7:7"\r\n')).toEqual(["127.0.0.1:7:7"]);
   });
 
   // pack-argus-assay-c441300dcb: the mock's origins follow the port assay is served on, not a fixed 3108.

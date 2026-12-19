@@ -127,6 +127,7 @@ describe("the tape", () => {
     expect(checkBinary(jpg, "x.jpg")).toEqual([]);
     const exif = Buffer.from([0xff, 0xe1, 0x00, 0x08, ...Buffer.from("Exif\0\0")]);
     expect(checkBinary(Buffer.concat([jpg.subarray(0, 2), exif, jpg.subarray(2)]), "x.jpg")[0]).toMatch(/EXIF or XMP/);
+    // pack-argus-assay-5751c109c0: a segment or chunk the old denylist did not name is refused too.
     const app12 = Buffer.from([0xff, 0xec, 0x00, 0x07, ...Buffer.from("Ducky")]);
     expect(checkBinary(Buffer.concat([jpg.subarray(0, 2), app12, jpg.subarray(2)]), "x.jpg")[0]).toMatch(/APP12/);
     const cabx = Buffer.concat([Buffer.alloc(4), Buffer.from("caBX"), Buffer.from("c2pa"), Buffer.alloc(4)]);
