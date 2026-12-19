@@ -9,8 +9,9 @@
 // writing anything it refuses:
 //   - any 0x address that isn't on ADDRESSES below, each with the reason it may be shown
 //   - anything that looks like a key, token, RPC URL, LAN address, internal hostname or home path
-//   - an image carrying text metadata (checkBinary: a PNG text or EXIF chunk, which a ComfyUI render fills
-//     with its prompt and workflow; a JPEG's EXIF, XMP, IPTC or comment), and the above in a font's names
+//   - an image carrying metadata outside a small allowlist (checkBinary: PNG chunks other than the image
+//     itself and a few colour chunks; a JPEG APPn other than JFIF, an ICC profile or Adobe APP14), and
+//     the above in a font's names
 // It also refuses a bio that doesn't fill its card's bio box, or that repeats another card's
 // (checkBios; the numbers are scripts/bio_fit.json's). The fixture's provenance.json, written by
 // scripts/record_demo.py, gives the tape's kind (sample or recorded) and note; the flags override it.
@@ -24,7 +25,13 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
 const opt = (name, fallback) => {
   const i = args.indexOf(name);
-  return i >= 0 ? args[i + 1] : fallback;
+  if (i < 0) return fallback;
+  const value = args[i + 1];
+  if (value === undefined || value.startsWith("-")) {
+    console.error(`make_tape: ${name} needs a value`);
+    process.exit(1);
+  }
+  return value;
 };
 const fixture = resolve(ROOT, opt("--fixture", "fixture"));
 const out = resolve(ROOT, opt("--out", "web/public/data-tape"));
@@ -93,7 +100,7 @@ function strayBytes32(json, root) {
     else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) visit(x, k, field ?? parent);
     else if (typeof v === "string")
       for (const m of v.matchAll(BYTES32)) {
-        const at = field && HASH_AT[field]?.includes(parent) && m[0] === v;
+        const at = field && Object.hasOwn(HASH_AT, field) && HASH_AT[field].includes(parent) && m[0] === v;
         if (!at) stray.push({ value: m[0], at: field ? `"${field}" in ${parent}` : `a list in ${parent}` });
       }
   };
@@ -125,8 +132,13 @@ export function checkPublic(text, where) {
   return problems;
 }
 
-/** PNG chunks and JPEG segments that carry text: a render's prompt and workflow, EXIF, XMP, IPTC, a comment. */
-const PNG_TEXT = new Set(["tEXt", "zTXt", "iTXt", "eXIf"]);
+/**
+ * PNG chunks the tape may publish. Anything else (tEXt, a private chunk, a C2PA manifest) can carry
+ * text, so it is refused. Critical chunks are the image itself. tIME is a 7-byte timestamp, not text;
+ * one fixture PNG carries it.
+ */
+const PNG_CRITICAL = new Set(["IHDR", "PLTE", "IDAT", "IEND"]);
+const PNG_ALLOWED = new Set(["gAMA", "cHRM", "sRGB", "iCCP", "pHYs", "bKGD", "tRNS", "sBIT", "tIME"]);
 const JPEG_TEXT = { 0xe1: "an EXIF or XMP segment (APP1)", 0xed: "an IPTC segment (APP13)", 0xfe: "a comment (COM)" };
 
 /**
@@ -145,7 +157,7 @@ export function checkBinary(buf, where) {
       const end = o + 12 + buf.readUInt32BE(o);
       const type = buf.toString("latin1", o + 4, o + 8);
       if (end > buf.length) break;
-      if (PNG_TEXT.has(type)) problems.push(`${where}: carries a ${type} chunk (text metadata); strip it before recording`);
+      if (!PNG_CRITICAL.has(type) && !PNG_ALLOWED.has(type)) problems.push(`${where}: carries a ${type} chunk (not on the metadata allowlist); strip it before recording`);
       ended = type === "IEND";
       o = end;
     }
@@ -170,6 +182,10 @@ export function checkBinary(buf, where) {
       const end = o + 2 + buf.readUInt16BE(o + 2);
       if (end > buf.length) break;
       if (marker in JPEG_TEXT) problems.push(`${where}: carries ${JPEG_TEXT[marker]} (text metadata); strip it before recording`);
+      else if (marker >= 0xe0 && marker <= 0xef && marker !== 0xe0 && marker !== 0xee) {
+        const label = buf.toString("latin1", o + 4, Math.min(end, o + 16));
+        if (marker !== 0xe2 || !label.startsWith("ICC_PROFILE")) problems.push(`${where}: carries a JPEG APP${marker - 0xe0} segment (${label || "metadata"}); strip it before recording`);
+      }
       o = end;
       if (marker === 0xda) {
         // Entropy-coded data, up to the next marker that isn't a stuffed 0x00 or a restart (RST0-7).
@@ -370,12 +386,30 @@ const walk = (dir) =>
   });
 
 /** `GET /projects` and each project's `GET /projects/{id}`, when the fixture was recorded with them (wire 1.11 on). */
+const PROJECT_ID = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
+
 export function projectsOf(fixtureDir) {
   if (!existsSync(join(fixtureDir, "projects.json"))) return { projects: { projects: [] }, project_details: [], project_layers: {} };
   const read = (rel) => JSON.parse(readFileSync(join(fixtureDir, rel), "utf8"));
   const projects = read("projects.json");
+  const root = resolve(fixtureDir);
+  const details = projects.projects.map((p) => {
+    if (typeof p.id !== "string" || !PROJECT_ID.test(p.id)) throw new Error(`project id ${JSON.stringify(p.id)} is not a single safe path segment`);
+    const file = resolve(fixtureDir, "projects", `${p.id}.json`);
+    if (relative(root, file).startsWith("..")) throw new Error(`project id ${p.id} escapes the fixture`);
+    return read(`projects/${p.id}.json`);
+  });
   // Backgrounds, tracker and training views (wire 1.12 on), read as the mock reads them.
-  return { projects, project_details: projects.projects.map((p) => read(`projects/${p.id}.json`)), project_layers: readLayers(fixtureDir) };
+  return { projects, project_details: details, project_layers: readLayers(fixtureDir) };
+}
+
+/** `--out` is removed before it is rewritten. Refuse the repo, the fixture, or any directory that contains either. */
+export function refuseOutput(outDir, fixtureDir, root) {
+  const outR = resolve(outDir);
+  const rootR = resolve(root);
+  const fixR = resolve(fixtureDir);
+  const covers = (target) => target === outR || target.startsWith(`${outR}/`);
+  if (covers(rootR) || covers(fixR)) throw new Error(`refusing to wipe ${outR}: it is the repo, the fixture, or a directory that contains one`);
 }
 
 /**
@@ -458,6 +492,7 @@ function main() {
     console.error(`make_tape: ${e.message}`);
     process.exit(1);
   }
+  refuseOutput(out, fixture, ROOT);
   rmSync(out, { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
   for (const f of tape.files) cpSync(join(fixture, f), join(out, f));

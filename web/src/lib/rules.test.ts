@@ -52,8 +52,12 @@ function functionsOf(text: string): Map<string, string> {
  */
 function ownRequests(text: string): string[] {
   const calls = [...text.matchAll(/\bfetch\s*\(|\bnew\s+Request\s*\(|\bXMLHttpRequest\b|\bsendBeacon\s*\(/g)].map((m) => m[0]);
-  const methods = [...text.matchAll(/\bmethod\s*(?::\s*(?!"GET"|"[a-z]+_\w+"|string\b)\S+|(?=[,}]))/g)].map((m) => m[0]);
-  return [...calls, ...methods];
+  // A fetch that is not called here (`const send = fetch`) can be called later. `fetch.name` is the function's name.
+  const aliased = [...text.matchAll(/(?:=|\{)\s*fetch\b(?!\s*\(|\s*\.name\b)/g)].map((m) => m[0]);
+  const methods = [...text.matchAll(/\bmethod\s*(?::\s*(?!"GET"|"[a-z]+_\w+"|string\b)\S+|(?=[,}])|=\s*(?:"(?!GET\b)[^"]+"|'(?!GET\b)[^']+'))/g)].map((m) => m[0]);
+  const formMethod = [...text.matchAll(/\bformMethod\s*=\s*(?:"(?!get\b)[^"]*"|'(?!get\b)[^']*'|\{)/gi)].map((m) => m[0]);
+  const forms = [...text.matchAll(/<form\b[^>]*\baction\s*=/g)].map((m) => m[0]);
+  return [...calls, ...aliased, ...methods, ...formMethod, ...forms];
 }
 
 /**
@@ -221,10 +225,15 @@ describe("every write is gated on /health before it reaches the wire (rule 2)", 
       "send({ method: verb, body })",
       'request({ method: "PUT" })',
       'request({ method: "post" })',
+      'const send = fetch; send(url, { method: "POST" })',
+      "const { fetch: f } = globalThis",
+      '<form action={`${mintUrl()}/drafts`} method="post">',
+      '<form action="/drafts" method="post">',
+      '<button formMethod="post">',
     ])
       expect(ownRequests(bad), bad).not.toEqual([]);
     // An EIP-1193 wallet call (lib/wallet.ts) names a JSON-RPC method, not an HTTP one.
-    for (const good of ['eth.request({ method: "personal_sign", params })', "request(args: { method: string; params?: unknown[] })", 'fetch.name'])
+    for (const good of ['eth.request({ method: "personal_sign", params })', "request(args: { method: string; params?: unknown[] })", "fetch.name", '<form onSubmit={submit}>', 'method="GET"'])
       expect(ownRequests(good), good).toEqual([]);
   });
 

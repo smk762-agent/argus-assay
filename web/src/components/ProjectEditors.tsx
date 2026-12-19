@@ -124,9 +124,33 @@ function Ident({ label, hint, value, onChange, pattern = ID_PATTERN, required = 
 
 function Num({ label, value, onChange, min, max, step = 1 }: { label: string; value: number | undefined; onChange: (v: number) => void; min?: number; max?: number; step?: number }) {
   const id = useId();
+  // Empty is not zero: Number("") is 0, and writing that would save a cleared field as 0. The field stays
+  // required, and blurring an empty box restores the last finite value.
+  const [draft, setDraft] = useState<string | null>(null);
+  const shown = draft ?? (value === undefined ? "" : String(value));
   return (
     <Labeled label={label} id={id}>
-      <input id={id} type="number" inputMode={step === 1 ? "numeric" : "decimal"} className={`${INPUT} ${INVALID}`} value={value ?? ""} min={min} max={max} step={step} required onChange={(e) => onChange(Number(e.target.value))} />
+      <input
+        id={id}
+        type="text"
+        inputMode={step === 1 ? "numeric" : "decimal"}
+        autoComplete="off"
+        className={`${INPUT} ${INVALID}`}
+        value={shown}
+        min={min}
+        max={max}
+        step={step}
+        required
+        pattern={step === 1 ? "^(?:0|[1-9][0-9]*)$" : "^(?:0|[1-9][0-9]*)(?:[.][0-9]+)?$"}
+        onChange={(e) => {
+          const raw = e.target.value;
+          setDraft(raw);
+          if (!/^(?:0|[1-9]\d*)(?:\.\d+)?$/.test(raw)) return;
+          const n = Number(raw);
+          if (Number.isFinite(n)) onChange(n);
+        }}
+        onBlur={() => setDraft(null)}
+      />
     </Labeled>
   );
 }
