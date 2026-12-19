@@ -650,16 +650,24 @@ def author_project(c: TestClient, src: Path, by: str, projects_dir: Path) -> Non
         if (src / sub).is_dir():
             files += [(kind, f) for f in sorted((src / sub).iterdir()) if f.suffix in (".yaml", ".json")]
     print(f"project {PROJECT}: {len(files)} files", file=sys.stderr)
+    saved_version: dict[tuple[str, str], object] = {}
     for kind, f in files:
         doc = json.loads(f.read_text()) if f.suffix == ".json" else yaml.safe_load(f.read_text())
         doc = {k: v for k, v in doc.items() if k not in REVIEW_KEYS}
         r = c.post(f"/projects/{PROJECT}/files/{kind}/{doc['id']}/{doc['version']}", headers=AUTH, json={"doc": doc})
         if r.status_code >= 400:
             sys.exit(f"saving {kind} {doc['id']}: {r.status_code} {r.text}")
+        saved_version[(kind, str(doc["id"]))] = doc["version"]
     for kind, item in PROJECT_APPROVE:
-        r = c.post(f"/projects/{PROJECT}/files/{kind}/{item}/1/review", headers=AUTH, json={"decision": "approve", "by": by})
-        # A refusal (SingGuard, say) is part of the record: the file stays a draft and the page shows why.
-        print(f"  approve {kind} {item}: {r.status_code}{'' if r.status_code < 300 else ' ' + r.text}", file=sys.stderr)
+        version = saved_version.get((kind, item))
+        if version is None:
+            sys.exit(f"approve {kind} {item}: that file was not saved")
+        r = c.post(f"/projects/{PROJECT}/files/{kind}/{item}/{version}/review", headers=AUTH, json={"decision": "approve", "by": by})
+        # These files are the ones the later steps need approved. A refusal stops the run; a file that should
+        # stay a draft is not in PROJECT_APPROVE, so its refusal is still part of the record.
+        if r.status_code >= 300:
+            sys.exit(f"approve {kind} {item}: {r.status_code} {r.text}")
+        print(f"  approve {kind} {item} v{version}: {r.status_code}", file=sys.stderr)
 
 
 def cache_key(req: RenderRequest, project: bool = False) -> str:
@@ -834,6 +842,8 @@ def main(a: argparse.Namespace) -> None:
         shutil.copytree(mint / "frames" / "fonts", work / "frames" / "fonts")
         approved(HERE / "demo-bio-v1.yaml", work / "bios" / "demo-bio-v1.yaml", by)
         entries, images = library(src_fixture, a.library, t, work / "library")
+        if not entries:
+            sys.exit(f"the portrait library ({a.library or src_fixture}) has no entries, so there is no default model")
         default = t.model if t.model in {e.model for e in entries} else entries[0].model
 
         if a.real:
@@ -971,7 +981,13 @@ def main(a: argparse.Namespace) -> None:
             {"template": nxt_ref, "frame": {"id": "card-green", "version": 1}, "bio": BIO_ID, **SAMPLE},
         )["id"]  # fmt: skip
         deadline = time.monotonic() + (5400 if a.real else 30)
-        while (job := c.get(f"/samples/{job_id}").json())["status"] not in ("done", "failed"):
+        while True:
+            response = c.get(f"/samples/{job_id}")
+            if response.status_code != 200:
+                sys.exit(f"recording /samples/{job_id}: HTTP {response.status_code} {response.text[:300]}")
+            job = response.json()
+            if job["status"] in ("done", "failed"):
+                break
             if time.monotonic() > deadline:
                 sys.exit(f"sample job {job_id} didn't finish")
             time.sleep(0.05 if not a.real else 2)
@@ -986,10 +1002,13 @@ def main(a: argparse.Namespace) -> None:
             sys.exit(f"sample job {job_id} ended {job['status']}: {job.get('error') or 'argus-mint gave no reason'}")
 
         author_project(c, mint / "projects" / PROJECT, by, work / "projects")
+        derived = teasers_mod.teaser_seed
         if TEASER_SEEDS:  # a re-roll of a teaser's figure: argus-mint derives its seed, so the recorder sets it here
-            derived = teasers_mod.teaser_seed
-            teasers_mod.teaser_seed = lambda project, number, sha: TEASER_SEEDS.get(number, derived(project, number, sha))
-        make_teasers(c, mint / "projects" / PROJECT, by, a.real)
+            teasers_mod.teaser_seed = lambda project, number, sha, _derived=derived: TEASER_SEEDS.get(number, _derived(project, number, sha))
+        try:
+            make_teasers(c, mint / "projects" / PROJECT, by, a.real)
+        finally:
+            teasers_mod.teaser_seed = derived
 
         stage = Path(tempfile.mkdtemp(dir=out.parent, prefix=f".{out.name}-"))
         # Removed again unless it becomes OUT, so a failed run leaves no hidden .OUT-XXXX directory behind.

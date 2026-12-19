@@ -11,7 +11,7 @@ const compose = readFileSync(new URL("../../../docker-compose.yaml", import.meta
 
 /**
  * Each address a `docker run` in the Makefile publishes on, however it is spelled: `-p x`, `-p=x`, `-px`,
- * `--publish x` or `--publish=x` (pack-argus-assay-f98582d771, pack-argus-assay-a80cc565ac).
+ * `--publish x` or `--publish=x` (pack-argus-assay-f98582d771, pack-argus-assay-d7c14fb7f9, pack-argus-assay-a80cc565ac).
  */
 function makePublished(text: string): string[] {
   return [...text.matchAll(/(?<![\w-])(?:-p(?:=|\s+)?|--publish(?:=|\s+))(\S+)/g)].map((m) => m[1]);
@@ -58,8 +58,8 @@ describe("running assay locally", () => {
     expect(published.length).toBeGreaterThan(0);
     for (const p of published) expect(p, p).toMatch(/^(?:127\.0\.0\.1|\$\(DEV_HOST\)):/);
     expect(makefile).toMatch(/^DEV_HOST \?= 127\.0\.0\.1$/m);
-    expect(makefile).not.toMatch(/--hostname 0\.0\.0\.0/);
-    // `-P` / `--publish-all` publishes every exposed port on all interfaces (pack-argus-assay-a80cc565ac).
+    // `--hostname`, `--hostname=` and `-H` (with or without `=`) are the same flag. `-P` publishes every port.
+    expect(makefile).not.toMatch(/(?:^|[\s=])(?:--hostname(?:=|\s+)|-H(?:=|\s+))0\.0\.0\.0\b/);
     expect(makefile).not.toMatch(/(?<![\w-])(?:-P|--publish-all)(?![\w-])/);
   });
 
@@ -111,5 +111,10 @@ describe("running assay locally", () => {
     expect(makefile).toMatch(/^TAPE_URL = \/\$\(patsubst web\/public\/%,%,\$\(TAPE_DIR\)\)$/m);
     expect(makefile).toMatch(/ifeq \(\$\(filter web\/public\/%,\$\(TAPE_DIR\)\),\)\n\$\(error TAPE_DIR must be under web\/public\//);
     expect(makefile).toMatch(/NEXT_PUBLIC_ASSAY_TAPE_URL=\$\(TAPE_URL\) /);
+  });
+
+  it("does not turn the fixture mock on in the example env", () => {
+    const env = readFileSync(new URL("../../../.env.example", import.meta.url), "utf8");
+    expect(env).toMatch(/^COMPOSE_PROFILES=$/m);
   });
 });

@@ -3,7 +3,7 @@
 /* eslint-disable @next/next/no-img-element -- images come from argus-mint, not the Next image pipeline */
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 
 import { DecisionPanel, SampleRunner, TemplateCheckPanel, useTemplateCheck } from "@/components/Catalogue";
 import { CatalogueBadge, DocLink, Field, Hash, INPUT, PageLoading, PageTitle, useLoad } from "@/components/bits";
@@ -134,7 +134,11 @@ function FrameView({ info }: { info: FrameInfo }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [boxes, setBoxes] = useState(true);
-  useEffect(() => () => (url ? URL.revokeObjectURL(url) : undefined), [url]);
+  const previewGen = useRef(0);
+  useEffect(() => () => {
+    previewGen.current += 1;
+    if (url) URL.revokeObjectURL(url);
+  }, [url]);
   // A deep link (?sample=&n=) to art that isn't there (deleted, no art, another n) falls back to the first, as
   // the <select> shows it: otherwise nothing is chosen, Preview stays off, and picking that option fires no change.
   const chosen = arts.find((a) => a.key === art) ?? arts[0];
@@ -241,14 +245,20 @@ function FrameView({ info }: { info: FrameInfo }) {
                   tone="primary"
                   disabled={busy || !chosen}
                   onClick={async () => {
+                    const mine = ++previewGen.current;
                     setBusy(true);
                     setError(null);
                     try {
-                      setUrl(await previewFrame(f.id, f.version, chosen!.art, name || "Sample", f.texts?.bio ? bio : null, Object.fromEntries(Object.entries(texts).filter(([, v]) => v))));
+                      const next = await previewFrame(f.id, f.version, chosen!.art, name || "Sample", f.texts?.bio ? bio : null, Object.fromEntries(Object.entries(texts).filter(([, v]) => v)));
+                      if (mine !== previewGen.current) {
+                        URL.revokeObjectURL(next);
+                        return;
+                      }
+                      setUrl(next);
                     } catch (e) {
-                      setError(e instanceof Error ? e.message : String(e));
+                      if (mine === previewGen.current) setError(e instanceof Error ? e.message : String(e));
                     } finally {
-                      setBusy(false);
+                      if (mine === previewGen.current) setBusy(false);
                     }
                   }}
                 >

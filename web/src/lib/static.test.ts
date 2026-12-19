@@ -8,7 +8,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { BIO_FIT, buildTape, checkBinary, checkBios, checkPublic, checkSpoilers } from "../../../scripts/make_tape.mjs";
+import { BIO_FIT, buildTape, checkBinary, checkBios, checkPublic, checkSpoilers, projectsOf } from "../../../scripts/make_tape.mjs";
 import { DemoMint } from "./demoMint";
 import { parseTape, type Tape } from "./tape";
 import type { DraftDetail, DraftList } from "./types";
@@ -86,6 +86,8 @@ describe("the tape", () => {
     expect(checkPublic(json([{ hash: k }]), "keys.json").join()).toMatch(/may be a key/);
     expect(checkPublic(json({ draft: { hash: `${k} ${k}` } }), "tape").join()).toMatch(/may be a key/);
     expect(checkPublic(json({ keys: [k] }), "tape").join()).toMatch(/a list in keys.* may be a key/);
+    // An inherited name (`constructor`) must not throw when it is looked up on the hash table.
+    expect(checkPublic(json({ constructor: k }), "tape").join()).toMatch(/"constructor" in tape.* may be a key/);
   });
 
   // pack-argus-assay-f300170f72: the scan reads the whole file, so nothing rides after IEND, a scan or EOI unread.
@@ -126,7 +128,7 @@ describe("the tape", () => {
     const exif = Buffer.from([0xff, 0xe1, 0x00, 0x08, ...Buffer.from("Exif\0\0")]);
     expect(checkBinary(Buffer.concat([jpg.subarray(0, 2), exif, jpg.subarray(2)]), "x.jpg")[0]).toMatch(/EXIF or XMP/);
     // pack-argus-assay-5751c109c0: a segment or chunk the old denylist did not name is refused too.
-    const app12 = Buffer.concat([Buffer.from([0xff, 0xec, 0x00, 0x07]), Buffer.from("Ducky")]);
+    const app12 = Buffer.from([0xff, 0xec, 0x00, 0x07, ...Buffer.from("Ducky")]);
     expect(checkBinary(Buffer.concat([jpg.subarray(0, 2), app12, jpg.subarray(2)]), "x.jpg")[0]).toMatch(/APP12/);
     const cabx = Buffer.concat([Buffer.alloc(4), Buffer.from("caBX"), Buffer.from("c2pa"), Buffer.alloc(4)]);
     cabx.writeUInt32BE(4, 0);
@@ -484,5 +486,27 @@ describe("check-static on an older Node", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("the tape's paths", () => {
+  it("refuses a project id that is not one path segment", () => {
+    const dir = mkdtempSync(join(tmpdir(), "assay-projects-"));
+    try {
+      writeFileSync(join(dir, "projects.json"), JSON.stringify({ projects: [{ id: "../x" }] }));
+      expect(() => projectsOf(dir)).toThrow(/safe path segment/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses an --out with no value, and will not wipe the repo", () => {
+    const script = fileURLToPath(new URL("../../../scripts/make_tape.mjs", import.meta.url));
+    const run = spawnSync(process.execPath, [script, "--out"], { encoding: "utf8" });
+    expect(run.status).not.toBe(0);
+    expect(`${run.stdout}${run.stderr}`).toMatch(/--out needs a value/);
+    const src = readFileSync(script, "utf8");
+    expect(src).toMatch(/refusing to wipe/);
+    expect(src).toMatch(/refuseOutput\(out, fixture, ROOT\)/);
   });
 });
