@@ -1,6 +1,6 @@
 /** scripts/check-static.mjs, the static demo's post-build check, run on a small export made here. */
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -23,6 +23,7 @@ const page = (body: string) =>
 
 /** An export with a home page and the docs pages, `docsBody` on /docs/api; the script's exit code and output. */
 function check(docsBody: string) {
+  if (out) rmSync(out, { recursive: true, force: true });
   out = mkdtempSync(join(tmpdir(), "assay-check-static-"));
   const write = (rel: string, text: string) => {
     mkdirSync(dirname(join(out, rel)), { recursive: true });
@@ -33,7 +34,7 @@ function check(docsBody: string) {
   write("data-tape/tape.json", JSON.stringify({ files: [], drafts: [], samples: [], templates: [], frames: [], bios: [] }));
   for (const slug of DOCS) write(join("docs", slug, "index.html"), page(slug === "api" ? docsBody : ""));
   const run = spawnSync(process.execPath, [SCRIPT, out], { encoding: "utf8", env: { ...process.env, NEXT_PUBLIC_ASSAY_TAPE_URL: "" } });
-  return { status: run.status, text: `${run.stdout}${run.stderr}` };
+  return { status: run.status, text: `${run.stdout}${run.stderr}`, dir: out };
 }
 
 describe("check-static", () => {
@@ -56,8 +57,26 @@ describe("check-static", () => {
       '<div style="background:url(/mint/a.png)"></div>',
       '<img srcset="/a.png 1x, /mint/b.png 2x">',
       '<div data-x="{&quot;/mint/drafts&quot;}"></div>',
+      "<script>fetch('\\/mint\\/drafts')</script>",
+      "<script>fetch('\\u002fmint\\u002fdrafts')</script>",
+      "<a href='&#47;mint&#47;drafts'>d</a>",
     ])
       expect(check(html).status, html).toBe(1);
     expect(check("<p>The argus-mint docs at docs/mint/ are imported.</p>").status).toBe(0);
+  });
+
+  it("counts an h1 in a script or a comment as not on the page", () => {
+    expect(check("<script>const t = '<h1>';</script><!-- <h1> old -->").status).toBe(0);
+    const extra = check("<h1>Second</h1>");
+    expect(extra.status).toBe(1);
+    expect(extra.text).toMatch(/has 2 <h1>/);
+  });
+
+  it("removes the previous export before writing the next one", () => {
+    const first = check("").dir;
+    const second = check("").dir;
+    expect(existsSync(first)).toBe(false);
+    expect(second).not.toBe(first);
+    expect(existsSync(second)).toBe(true);
   });
 });

@@ -67,13 +67,13 @@ export async function readError(response: Response): Promise<string> {
 }
 
 let healthMemo: Health | null = null;
-/** A health a test supplied. A health read from the server is read again on the next write. */
+/** A health a test pinned with resetHealthMemo. A health read from the server is read again on the next write. */
 let healthPinned = false;
 
 /**
- * Every write checks `/health` before it is sent. A result read from the server is read again,
- * so a capability that changed is seen (pack-argus-assay-4cae5e306c). A health a test supplied
- * stands until the next read.
+ * Every write reads `/health` before it is sent. A result read from the server is read again, so a
+ * capability that changed is seen (pack-argus-assay-4cae5e306c), and a failed read cannot ride on a stale
+ * memo. A health a test supplied stands until the next read; a real write always reads it again.
  */
 async function requireCapability(capability: keyof Capabilities): Promise<void> {
   const health = healthPinned && healthMemo ? healthMemo : await getHealth();
@@ -133,8 +133,10 @@ async function post<T>(path: string, body: unknown, auth: boolean): Promise<T> {
 
 export async function getHealth(): Promise<Health> {
   healthPinned = false;
-  healthMemo = await getJson<Health>("/health");
-  return healthMemo;
+  // Assigned only after a successful read, so a failed refresh leaves the previous memo untouched and cannot authorise the write.
+  const health = await getJson<Health>("/health");
+  healthMemo = health;
+  return health;
 }
 
 export const imageUrl = (path: string): string => `${mintUrl()}${path}`;
@@ -395,7 +397,7 @@ export async function previewFrame(
   return URL.createObjectURL(await response.blob());
 }
 
-/** For tests: supply the `/health` a write should see, or forget it. A supplied health is not re-read. */
+/** For tests: forget the memoised `/health`, or supply one a write should see. A supplied health is not re-read, so a write does not fetch. */
 export function resetHealthMemo(health: Health | null = null): void {
   healthMemo = health;
   healthPinned = health !== null;

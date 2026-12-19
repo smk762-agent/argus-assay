@@ -10,11 +10,11 @@ const makefile = readFileSync(new URL("../../../Makefile", import.meta.url), "ut
 const compose = readFileSync(new URL("../../../docker-compose.yaml", import.meta.url), "utf8");
 
 /**
- * Each address a `docker run` in the Makefile publishes on, however it is spelled: `-p x`, `-p=x`, `--publish x` or
- * `--publish=x` (pack-argus-assay-f98582d771).
+ * Each address a `docker run` in the Makefile publishes on, however it is spelled: `-p x`, `-p=x`, `-px`,
+ * `--publish x` or `--publish=x` (pack-argus-assay-f98582d771, pack-argus-assay-d7c14fb7f9).
  */
 function makePublished(text: string): string[] {
-  return [...text.matchAll(/(?<![\w-])(?:-p|--publish)(?:=|\s+)(\S+)/g)].map((m) => m[1]);
+  return [...text.matchAll(/(?<![\w-])(?:-p(?:=|\s+)?|--publish(?:=|\s+))(\S+)/g)].map((m) => m[1]);
 }
 
 /**
@@ -57,7 +57,9 @@ describe("running assay locally", () => {
     expect(published.length).toBeGreaterThan(0);
     for (const p of published) expect(p, p).toMatch(/^(?:127\.0\.0\.1|\$\(DEV_HOST\)):/);
     expect(makefile).toMatch(/^DEV_HOST \?= 127\.0\.0\.1$/m);
-    expect(makefile).not.toMatch(/--hostname 0\.0\.0\.0/);
+    // `--hostname`, `--hostname=` and `-H` (with or without `=`) are the same flag. `-P` publishes every port.
+    expect(makefile).not.toMatch(/(?:^|[\s=])(?:--hostname(?:=|\s+)|-H(?:=|\s+))0\.0\.0\.0\b/);
+    expect(makefile).not.toMatch(/(?<![\w-])(?:-P|--publish-all)(?![\w-])/);
   });
 
   // pack-argus-assay-46f45e46b6: in compose too, so the mock (which checks no token) isn't on the LAN through the page.
@@ -69,13 +71,15 @@ describe("running assay locally", () => {
 
   // pack-argus-assay-f98582d771, pack-argus-assay-897a28032e: no spelling of a published port slips past the reader.
   it("reads every published port, however it is written", () => {
-    expect(makePublished("$(call RUN,-p 127.0.0.1:1:1 -p=0.0.0.0:2:2 --publish 0.0.0.0:3:3 --publish=0.0.0.0:4:4 -e X)")).toEqual([
+    expect(makePublished("$(call RUN,-p 127.0.0.1:1:1 -p=0.0.0.0:2:2 --publish 0.0.0.0:3:3 --publish=0.0.0.0:4:4 -p127.0.0.1:5:5 -e X)")).toEqual([
       "127.0.0.1:1:1",
       "0.0.0.0:2:2",
       "0.0.0.0:3:3",
       "0.0.0.0:4:4",
+      "127.0.0.1:5:5",
     ]);
     expect(makePublished("--no-p x node -e 1")).toEqual([]);
+    expect(makePublished("docker run -H 0.0.0.0 --hostname=0.0.0.0 -P")).toEqual([]);
     const yaml = [
       "services:",
       "  web:",
@@ -116,5 +120,10 @@ describe("running assay locally", () => {
     expect(makefile).toMatch(/\$\(error TAPE_DIR must not contain \.\. \(\$\(TAPE_DIR\)\)\)/);
     expect(makefile).toMatch(/\$\(error DRY_OUT must stay inside the repo, not \$\(DRY_OUT\)\)/);
     expect(makefile).toMatch(/\$\(error DRY_OUT must not contain \.\. \(\$\(DRY_OUT\)\)\)/);
+  });
+
+  it("does not turn the fixture mock on in the example env", () => {
+    const env = readFileSync(new URL("../../../.env.example", import.meta.url), "utf8");
+    expect(env).toMatch(/^COMPOSE_PROFILES=$/m);
   });
 });

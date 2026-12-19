@@ -8,7 +8,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { BIO_FIT, buildTape, checkBinary, checkBios, checkPublic, checkSpoilers } from "../../../scripts/make_tape.mjs";
+import { BIO_FIT, buildTape, checkBinary, checkBios, checkPublic, checkSpoilers, projectsOf } from "../../../scripts/make_tape.mjs";
 import { DemoMint } from "./demoMint";
 import { parseTape, type Tape } from "./tape";
 import type { DraftDetail, DraftList } from "./types";
@@ -88,6 +88,8 @@ describe("the tape", () => {
     expect(checkPublic(json({ keys: [k] }), "tape").join()).toMatch(/a list in keys.* may be a key/);
     // pack-argus-assay-6a3a10cf87: a 32-byte value used as an object key is a key, not a hash field.
     expect(checkPublic(json({ [`0x${"ab".repeat(32)}`]: "x" }), "tape").join()).toMatch(/object key.*may be a key/);
+    // An inherited name (`constructor`) must not throw when it is looked up on the hash table.
+    expect(checkPublic(json({ constructor: k }), "tape").join()).toMatch(/"constructor" in tape.* may be a key/);
   });
 
   // pack-argus-assay-2880ce53f0: the bytes that were checked are the bytes that get published.
@@ -152,6 +154,11 @@ describe("the tape", () => {
     expect(checkBinary(jpg, "x.jpg")).toEqual([]);
     const exif = Buffer.from([0xff, 0xe1, 0x00, 0x08, ...Buffer.from("Exif\0\0")]);
     expect(checkBinary(Buffer.concat([jpg.subarray(0, 2), exif, jpg.subarray(2)]), "x.jpg")[0]).toMatch(/EXIF or XMP/);
+    const app12 = Buffer.from([0xff, 0xec, 0x00, 0x07, ...Buffer.from("Ducky")]);
+    expect(checkBinary(Buffer.concat([jpg.subarray(0, 2), app12, jpg.subarray(2)]), "x.jpg")[0]).toMatch(/APP12/);
+    const cabx = Buffer.concat([Buffer.alloc(4), Buffer.from("caBX"), Buffer.from("c2pa"), Buffer.alloc(4)]);
+    cabx.writeUInt32BE(4, 0);
+    expect(checkBinary(Buffer.concat([png.subarray(0, 33), cabx, png.subarray(33)]), "x.png")[0]).toMatch(/caBX chunk/);
 
     // A one-table sfnt whose only name (UTF-16BE) is a home path.
     const name = Buffer.from("/home/someone/fonts", "utf16le").swap16();
@@ -505,5 +512,27 @@ describe("check-static on an older Node", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("the tape's paths", () => {
+  it("refuses a project id that is not one path segment", () => {
+    const dir = mkdtempSync(join(tmpdir(), "assay-projects-"));
+    try {
+      writeFileSync(join(dir, "projects.json"), JSON.stringify({ projects: [{ id: "../x" }] }));
+      expect(() => projectsOf(dir)).toThrow(/safe path segment/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses an --out with no value, and will not wipe the repo", () => {
+    const script = fileURLToPath(new URL("../../../scripts/make_tape.mjs", import.meta.url));
+    const run = spawnSync(process.execPath, [script, "--out"], { encoding: "utf8" });
+    expect(run.status).not.toBe(0);
+    expect(`${run.stdout}${run.stderr}`).toMatch(/--out needs a value/);
+    const src = readFileSync(script, "utf8");
+    expect(src).toMatch(/refusing to wipe/);
+    expect(src).toMatch(/refuseOutput\(out, fixture, ROOT\)/);
   });
 });

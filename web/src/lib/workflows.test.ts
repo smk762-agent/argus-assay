@@ -1,7 +1,7 @@
 /**
  * packs argus-assay-3b638fb784, -3f681d9c53: a third-party action is pinned to a full commit sha, since a tag can be
- * moved to other code. argus-ci's own actions and workflows stay on `@v1`, the suite's moving major
- * (argus-cortex ADR-0006).
+ * moved to other code. argus-ci is pinned the same way; the `# v1.x.y` comment beside the sha names the release
+ * (argus-cortex ADR-0006). An `@v1` ref would move, so it is not an exemption.
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -20,7 +20,7 @@ describe("workflows", () => {
     expect(workflows.length).toBeGreaterThan(0);
     for (const file of workflows) {
       const uses = [...readFileSync(join(dir, file), "utf8").matchAll(/^\s*(?:-\s*)?uses:\s*(\S+)/gm)].map((m) => m[1]);
-      const loose = uses.filter((u) => !u.startsWith("smk762/argus-ci/") && !/@[0-9a-f]{40}$/.test(u));
+      const loose = uses.filter((u) => !/@[0-9a-f]{40}$/.test(u));
       expect(loose, file).toEqual([]);
     }
   });
@@ -46,7 +46,9 @@ describe("workflows", () => {
     const gate = pages.indexOf("actions/workflows/ci.yml/runs?head_sha=$SHA");
     expect(gate, "pages.yml looks up CI on the tag's commit").toBeGreaterThan(0);
     expect(pages.slice(pages.lastIndexOf("- if:", gate), gate)).toMatch(/startsWith\(github\.ref, 'refs\/tags\/'\)/);
-    expect(pages.slice(gate)).toMatch(/"completed success"\) [^\n]*exit 0/);
+    const beforeDeploy = pages.slice(gate, pages.indexOf("step: deploy"));
+    expect(beforeDeploy).toMatch(/"completed success"\) [^\n]*exit 0/);
+    expect(beforeDeploy).toMatch(/completed\*\)[^\n]*exit 1/);
     expect(gate).toBeLessThan(pages.indexOf("step: deploy"));
   });
 });
