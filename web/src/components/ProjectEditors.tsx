@@ -13,7 +13,7 @@
  * already has, files by id and version, frames, checkpoints, samplers, backgrounds of the scene),
  * a number, or an identifier with argus-mint's pattern.
  */
-import { useId, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 
 import { saveProjectFile } from "@/lib/api";
 import {
@@ -122,34 +122,50 @@ function Ident({ label, hint, value, onChange, pattern = ID_PATTERN, required = 
   );
 }
 
+function parseNum(raw: string, { min, max, step = 1 }: { min?: number; max?: number; step?: number }): { value: number | null; error: string } {
+  if (raw === "") return { value: null, error: "" };
+  const pattern = step === 1 ? /^(?:0|[1-9][0-9]*)$/ : /^(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$/;
+  if (!pattern.test(raw)) return { value: null, error: step === 1 ? "Enter a whole number." : "Enter a valid number." };
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return { value: null, error: "Enter a finite number." };
+  if (min !== undefined && n < min) return { value: null, error: `Must be at least ${min}.` };
+  if (max !== undefined && n > max) return { value: null, error: `Must be at most ${max}.` };
+  return { value: n, error: "" };
+}
+
 function Num({ label, value, onChange, min, max, step = 1 }: { label: string; value: number | undefined; onChange: (v: number) => void; min?: number; max?: number; step?: number }) {
   const id = useId();
+  const inputRef = useRef<HTMLInputElement>(null);
   // Empty is not zero: Number("") is 0, and writing that would save a cleared field as 0. The field stays
   // required, and blurring an empty box restores the last finite value.
   const [draft, setDraft] = useState<string | null>(null);
   const shown = draft ?? (value === undefined ? "" : String(value));
+  const { error } = parseNum(shown, { min, max, step });
+  useEffect(() => {
+    inputRef.current?.setCustomValidity(error);
+  }, [error]);
   return (
     <Labeled label={label} id={id}>
       <input
+        ref={inputRef}
         id={id}
         type="text"
         inputMode={step === 1 ? "numeric" : "decimal"}
         autoComplete="off"
         className={`${INPUT} ${INVALID}`}
         value={shown}
-        min={min}
-        max={max}
-        step={step}
         required
         pattern={step === 1 ? "^(?:0|[1-9][0-9]*)$" : "^(?:0|[1-9][0-9]*)(?:[.][0-9]+)?$"}
         onChange={(e) => {
           const raw = e.target.value;
           setDraft(raw);
-          if (!/^(?:0|[1-9]\d*)(?:\.\d+)?$/.test(raw)) return;
-          const n = Number(raw);
-          if (Number.isFinite(n)) onChange(n);
+          const next = parseNum(raw, { min, max, step });
+          e.target.setCustomValidity(next.error);
+          if (next.value !== null) onChange(next.value);
         }}
-        onBlur={() => setDraft(null)}
+        onBlur={() => {
+          if (draft === "" || (draft !== null && parseNum(draft, { min, max, step }).value !== null)) setDraft(null);
+        }}
       />
     </Labeled>
   );

@@ -639,6 +639,19 @@ BG_REJECT_NOTES = {
 POST_WHERE = "demo"
 
 
+def load_project_doc(path: Path) -> dict:
+    """Load a project YAML or JSON file and require a non-empty mapping, naming the file on failure."""
+    text = path.read_text()
+    try:
+        doc = json.loads(text) if path.suffix == ".json" else yaml.safe_load(text)
+    except (json.JSONDecodeError, yaml.YAMLError) as e:
+        sys.exit(f"{path}: failed to parse {path.suffix} document: {e}")
+    if not isinstance(doc, dict) or not doc:
+        kind = "empty document" if doc is None else type(doc).__name__
+        sys.exit(f"{path}: expected a non-empty mapping, got {kind}")
+    return doc
+
+
 def author_project(c: TestClient, src: Path, by: str, projects_dir: Path) -> None:
     """Author argus-mint's example teaser project over HTTP, as the moderator does from assay's editors: each
     file is saved as a draft (argus-mint checks it and SingGuard judges its texts under the project's policy),
@@ -661,7 +674,7 @@ def author_project(c: TestClient, src: Path, by: str, projects_dir: Path) -> Non
     print(f"project {PROJECT}: {len(files)} files", file=sys.stderr)
     saved_version: dict[tuple[str, str], object] = {}
     for kind, f in files:
-        doc = json.loads(f.read_text()) if f.suffix == ".json" else yaml.safe_load(f.read_text())
+        doc = load_project_doc(f)
         doc = {k: v for k, v in doc.items() if k not in REVIEW_KEYS}
         r = c.post(f"/projects/{PROJECT}/files/{kind}/{doc['id']}/{doc['version']}", headers=AUTH, json={"doc": doc})
         if r.status_code >= 400:

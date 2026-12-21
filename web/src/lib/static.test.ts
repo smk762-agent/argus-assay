@@ -8,7 +8,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { BIO_FIT, buildTape, checkBinary, checkBios, checkPublic, checkSpoilers, projectsOf } from "../../../scripts/make_tape.mjs";
+import { BIO_FIT, buildTape, checkBinary, checkBios, checkPublic, checkSpoilers, frameDir, projectsOf, refuseOutput } from "../../../scripts/make_tape.mjs";
 import { DemoMint } from "./demoMint";
 import { parseTape, type Tape } from "./tape";
 import type { DraftDetail, DraftList } from "./types";
@@ -535,5 +535,74 @@ describe("the tape's paths", () => {
     const src = readFileSync(script, "utf8");
     expect(src).toMatch(/refusing to wipe/);
     expect(src).toMatch(/refuseOutput\(out, fixture, ROOT\)/);
+  });
+
+  // pack-argus-assay-3866c46934: refuseOutput must also refuse wiping any directory inside the fixture.
+  it("refuses an --out inside the fixture, the fixture itself, the repo, or an ancestor", () => {
+    const repo = mkdtempSync(join(tmpdir(), "assay-refuse-"));
+    try {
+      const fix = join(repo, "fixture");
+      for (const bad of [join(fix, "drafts"), join(fix, "a", "b"), "/", fix, repo]) {
+        expect(() => refuseOutput(bad, fix, repo), bad).toThrow(/refusing to wipe/);
+      }
+      expect(() => refuseOutput(join(repo, "web", "public", "data-tape"), fix, repo)).not.toThrow();
+      expect(() => refuseOutput(`${fix}-tape`, fix, repo)).not.toThrow();
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  // pack-argus-assay-aadb92207b: draft, sample, layout, and frame ids must be safe path segments inside the fixture.
+  it("refuses traversal ids in drafts, layouts, samples, and frames", () => {
+    expect(() => frameDir("../x", 1)).toThrow(/safe path segment/);
+    expect(() => frameDir("card-green", "../1")).toThrow(/safe path segment/);
+    expect(frameDir("card-green", 1)).toBe("frames/card-green/1");
+    expect(frameDir("example-teasers/harbour-feed", 1)).toBe("frames/example-teasers/harbour-feed/1");
+
+    const base = mkdtempSync(join(tmpdir(), "assay-traverse-"));
+    try {
+      const outside = join(base, "secret.json");
+      writeFileSync(outside, JSON.stringify({ id: "secret", draft: { created_at: "2026-01-01T00:00:00Z", name: "x" } }));
+
+      const makeCopy = () => {
+        const dir = mkdtempSync(join(base, "fix-"));
+        cpSync(FIXTURE, dir, { recursive: true });
+        return dir;
+      };
+
+      const d1 = makeCopy();
+      const draftsList = JSON.parse(readFileSync(join(d1, "drafts.json"), "utf8"));
+      draftsList.items.unshift({ id: "../../secret" });
+      writeFileSync(join(d1, "drafts.json"), JSON.stringify(draftsList));
+      expect(() => buildTape(d1)).toThrow(/safe path segment/);
+
+      const d2 = makeCopy();
+      const firstId = JSON.parse(readFileSync(join(d2, "drafts.json"), "utf8")).items[0].id;
+      const detailPath = join(d2, "drafts", `${firstId}.json`);
+      const detail = JSON.parse(readFileSync(detailPath, "utf8"));
+      detail.id = "../outside";
+      writeFileSync(detailPath, JSON.stringify(detail));
+      expect(() => buildTape(d2)).toThrow(/safe path segment/);
+
+      const d3 = makeCopy();
+      const samplesList = JSON.parse(readFileSync(join(d3, "samples.json"), "utf8"));
+      samplesList.items.unshift({ id: "../../secret" });
+      writeFileSync(join(d3, "samples.json"), JSON.stringify(samplesList));
+      expect(() => buildTape(d3)).toThrow(/safe path segment/);
+
+      const d4 = makeCopy();
+      const framesList = JSON.parse(readFileSync(join(d4, "frames.json"), "utf8"));
+      framesList[0].frame.id = "../escape";
+      writeFileSync(join(d4, "frames.json"), JSON.stringify(framesList));
+      expect(() => buildTape(d4)).toThrow(/safe path segment/);
+
+      const d5 = makeCopy();
+      const framesList2 = JSON.parse(readFileSync(join(d5, "frames.json"), "utf8"));
+      framesList2[0].frame.version = "../1";
+      writeFileSync(join(d5, "frames.json"), JSON.stringify(framesList2));
+      expect(() => buildTape(d5)).toThrow(/safe path segment/);
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
   });
 });
