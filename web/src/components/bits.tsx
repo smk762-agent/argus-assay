@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 
 import { docsUrl, type DocsTopic } from "@/lib/mintDocs";
 import { CATALOGUE_STATUS, DRAFT_STATUS, shortHash, type Tone } from "@/lib/status";
@@ -105,8 +105,9 @@ export function useLoad<T>(load: () => Promise<T>, deps: unknown[] = []): { data
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tick, ...deps]);
+  const reload = useCallback(() => setTick((t) => t + 1), []);
   const current = sameDeps(result.deps, deps);
-  return { data: current ? result.data : null, error: current ? result.error : null, reload: () => setTick((t) => t + 1) };
+  return { data: current ? result.data : null, error: current ? result.error : null, reload };
 }
 
 export function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {

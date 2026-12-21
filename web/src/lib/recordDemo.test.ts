@@ -2,7 +2,11 @@
  * scripts/record_demo.py and the recording doc, read as source.
  * The demo recorder: error responses, a second authoring, and a superseded moderator note.
  */
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
@@ -44,6 +48,69 @@ describe("record_demo.py", () => {
 
   it("puts the teaser seed back after the teasers are made", () => {
     expect(py).toMatch(/finally:\n\s+teasers_mod\.teaser_seed = derived/);
+  });
+
+  // pack-argus-assay-7a35b298eb: empty or non-mapping YAML/JSON files exit with a clear error naming the file.
+  it("reports the file path instead of crashing on empty or non-mapping project files", () => {
+    const script = fileURLToPath(new URL("../../../scripts/record_demo.py", import.meta.url));
+    const dir = mkdtempSync(join(tmpdir(), "assay-record-doc-"));
+    try {
+      const cases = [
+        { name: "empty-yaml", rel: "project.yaml", content: "" },
+        { name: "empty-json", rel: "teasers/empty.json", content: "", setup: { "project.yaml": "id: p\nversion: 1\n" } },
+        { name: "list-json", rel: "identities/list.json", content: "[]", setup: { "project.yaml": "id: p\nversion: 1\n" } },
+      ];
+      for (const c of cases) {
+        const src = join(dir, c.name);
+        mkdirSync(src, { recursive: true });
+        for (const [k, v] of Object.entries(c.setup ?? {})) {
+          mkdirSync(join(src, k, ".."), { recursive: true });
+          writeFileSync(join(src, k), v);
+        }
+        const target = join(src, c.rel);
+        mkdirSync(join(target, ".."), { recursive: true });
+        writeFileSync(target, c.content);
+
+        const runner = [
+          "import ast, json, shutil, sys, types",
+          "from pathlib import Path",
+          "try:",
+          "    import yaml",
+          "except ImportError:",
+          "    yaml = types.SimpleNamespace(",
+          "        YAMLError=ValueError,",
+          "        safe_load=lambda s: None if not s.strip() else {'id': 'p', 'version': 1},",
+          "    )",
+          "src_text = Path(sys.argv[1]).read_text()",
+          "tree = ast.parse(src_text)",
+          "wanted = {'load_project_doc', 'author_project'}",
+          "nodes = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in wanted]",
+          "mod = ast.Module(body=nodes, type_ignores=[])",
+          "class Resp:",
+          "    status_code = 200",
+          "    text = ''",
+          "class Client:",
+          "    def post(self, *a, **kw): return Resp()",
+          "ns = {",
+          "    'Path': Path, 'json': json, 'yaml': yaml, 'shutil': shutil, 'sys': sys,",
+          "    'PROJECT': 'example-teasers', 'REVIEW_KEYS': (), 'AUTH': {}, 'PROJECT_APPROVE': (),",
+          "    'approved': lambda *a, **kw: None, 'TestClient': object,",
+          "}",
+          "exec(compile(mod, sys.argv[1], 'exec'), ns)",
+          "try:",
+          "    ns['author_project'](Client(), Path(sys.argv[2]), 'tester', Path(sys.argv[3]))",
+          "    print('NO_EXIT')",
+          "except SystemExit as e:",
+          "    print('SYSTEM_EXIT:' + str(e))",
+        ].join("\n");
+        const run = spawnSync("python3", ["-c", runner, script, src, join(dir, `${c.name}-out`)], { encoding: "utf8" });
+        expect(run.status, `${c.name}: ${run.stderr}`).toBe(0);
+        expect(run.stdout, c.name).toContain("SYSTEM_EXIT:");
+        expect(run.stdout, c.name).toContain(target);
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

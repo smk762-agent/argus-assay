@@ -31,7 +31,12 @@ mock:  ## Serve the fixture as an argus-mint on :$(MOCK_PORT) (no GPU, darkroom,
 	$(NODE) scripts/mock_mint.mjs
 
 fixture:  ## Copy the recorded API fixture from argus-mint (MINT=../argus-mint)
-	rm -rf fixture && cp -r $(MINT)/fixtures/api fixture
+	@test -d "$(MINT)/fixtures/api" || { echo "fixture: missing $(MINT)/fixtures/api" >&2; exit 1; }
+	@tmp=$$(mktemp -d .fixture.XXXXXX) && \
+	  trap 'rm -rf "$$tmp"' EXIT && \
+	  cp -r "$(MINT)/fixtures/api" "$$tmp/fixture" && \
+	  rm -rf fixture && \
+	  mv "$$tmp/fixture" fixture
 
 wire:  ## Regenerate the wire types from the pinned schema (web/schema/pins.json)
 	cd web && $(NPM) run wire:types
@@ -67,6 +72,12 @@ ifneq ($(filter clean,$(MAKECMDGOALS)),)
 ifeq ($(filter web/public/%,$(TAPE_DIR)),)
 $(error TAPE_DIR must be under web/public/ for `make clean`, not $(TAPE_DIR))
 endif
+ifneq ($(words $(TAPE_DIR)),1)
+$(error TAPE_DIR must be a single path under web/public/ for `make clean`, not $(TAPE_DIR))
+endif
+ifeq ($(patsubst web/public/%,%,$(TAPE_DIR)),)
+$(error TAPE_DIR must name a directory under web/public/ for `make clean`, not $(TAPE_DIR))
+endif
 ifneq ($(findstring ..,$(TAPE_DIR)),)
 $(error TAPE_DIR must not contain .. ($(TAPE_DIR)))
 endif
@@ -75,6 +86,12 @@ $(error DRY_OUT must stay inside the repo, not $(DRY_OUT))
 endif
 ifneq ($(findstring ..,$(DRY_OUT)),)
 $(error DRY_OUT must not contain .. ($(DRY_OUT)))
+endif
+ifneq ($(words $(DRY_OUT)),1)
+$(error DRY_OUT must be a single .record-dry* path for `make clean`, not $(DRY_OUT))
+endif
+ifeq ($(filter .record-dry%,$(DRY_OUT)),)
+$(error DRY_OUT must start with .record-dry for `make clean`, not $(DRY_OUT))
 endif
 endif
 # The demo's origin: og:image and og:url are absolute (web/src/lib/siteMetadata.ts); unset, the share card is left out.
@@ -111,4 +128,4 @@ record:  ## The real recording on the GPU host (DARKROOM_URL, OLLAMA_URL) into f
 	$(MAKE) pages
 
 clean:  ## Remove build output
-	rm -rf web/.next web/out $(TAPE_DIR) $(DRY_OUT) $(DRY_OUT)-tape
+	rm -rf web/.next web/out "$(TAPE_DIR)" "$(DRY_OUT)" "$(DRY_OUT)-tape"

@@ -137,6 +137,8 @@ function FrameView({ info }: { info: FrameInfo }) {
   const previewGen = useRef(0);
   useEffect(() => () => {
     previewGen.current += 1;
+  }, []);
+  useEffect(() => () => {
     if (url) URL.revokeObjectURL(url);
   }, [url]);
   // A deep link (?sample=&n=) to art that isn't there (deleted, no art, another n) falls back to the first, as
@@ -163,7 +165,18 @@ function FrameView({ info }: { info: FrameInfo }) {
           ) : null}
         </div>
         <div className="flex gap-2">
-          {url ? <Button small onClick={() => setUrl(null)}>Show the bare overlay</Button> : null}
+          {url ? (
+            <Button
+              small
+              onClick={() => {
+                previewGen.current += 1;
+                setUrl(null);
+                setBusy(false);
+              }}
+            >
+              Show the bare overlay
+            </Button>
+          ) : null}
           {!url ? <Button small onClick={() => setBoxes((v) => !v)}>{boxes ? "Hide boxes" : "Show boxes"}</Button> : null}
           <DocLink topic="frames" className="self-center">The frame format: art window and text slots</DocLink>
         </div>

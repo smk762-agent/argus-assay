@@ -17,7 +17,7 @@
 // scripts/record_demo.py, gives the tape's kind (sample or recorded) and note; the flags override it.
 // docs/demo-recording.md says how the fixture is recorded.
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readLayers } from "./mock_teasers.mjs";
 
@@ -390,31 +390,53 @@ const walk = (dir) =>
     return st.isDirectory() ? walk(p) : [p];
   });
 
-/** `GET /projects` and each project's `GET /projects/{id}`, when the fixture was recorded with them (wire 1.11 on). */
-const PROJECT_ID = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
+const SAFE_SEGMENT = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
+const FRAME_ID = /^[A-Za-z0-9][A-Za-z0-9_-]*(?:\/[A-Za-z0-9][A-Za-z0-9_-]*)?$/;
+const FRAME_VERSION = /^[1-9][0-9]*$/;
 
+function safeSegment(value, label) {
+  if (typeof value !== "string" || !SAFE_SEGMENT.test(value)) {
+    throw new Error(`${label} ${JSON.stringify(value)} is not a single safe path segment`);
+  }
+  return value;
+}
+
+function insideFixture(fixtureDir, file, label) {
+  const root = resolve(fixtureDir);
+  const rel = relative(root, file);
+  if (rel === "" || rel.startsWith("..") || isAbsolute(rel)) {
+    throw new Error(`${label} escapes the fixture`);
+  }
+  return file;
+}
+
+const sameOrInside = (child, parent) => {
+  const rel = relative(parent, child);
+  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+};
+
+/** `GET /projects` and each project's `GET /projects/{id}`, when the fixture was recorded with them (wire 1.11 on). */
 export function projectsOf(fixtureDir) {
   if (!existsSync(join(fixtureDir, "projects.json"))) return { projects: { projects: [] }, project_details: [], project_layers: {} };
   const read = (rel) => JSON.parse(readFileSync(join(fixtureDir, rel), "utf8"));
   const projects = read("projects.json");
-  const root = resolve(fixtureDir);
   const details = projects.projects.map((p) => {
-    if (typeof p.id !== "string" || !PROJECT_ID.test(p.id)) throw new Error(`project id ${JSON.stringify(p.id)} is not a single safe path segment`);
-    const file = resolve(fixtureDir, "projects", `${p.id}.json`);
-    if (relative(root, file).startsWith("..")) throw new Error(`project id ${p.id} escapes the fixture`);
+    safeSegment(p.id, "project id");
+    insideFixture(fixtureDir, resolve(fixtureDir, "projects", `${p.id}.json`), `project id ${p.id}`);
     return read(`projects/${p.id}.json`);
   });
   // Backgrounds, tracker and training views (wire 1.12 on), read as the mock reads them.
   return { projects, project_details: details, project_layers: readLayers(fixtureDir) };
 }
 
-/** `--out` is removed before it is rewritten. Refuse the repo, the fixture, or any directory that contains either. */
+/** `--out` is removed before it is rewritten. Refuse the repo, the fixture, any directory containing either, or anything inside the fixture. */
 export function refuseOutput(outDir, fixtureDir, root) {
   const outR = resolve(outDir);
   const rootR = resolve(root);
   const fixR = resolve(fixtureDir);
-  const covers = (target) => target === outR || target.startsWith(`${outR}/`);
-  if (covers(rootR) || covers(fixR)) throw new Error(`refusing to wipe ${outR}: it is the repo, the fixture, or a directory that contains one`);
+  if (sameOrInside(rootR, outR) || sameOrInside(fixR, outR) || sameOrInside(outR, fixR)) {
+    throw new Error(`refusing to wipe ${outR}: it is the repo, inside the fixture, or a directory that contains either`);
+  }
 }
 
 /**
@@ -422,7 +444,16 @@ export function refuseOutput(outDir, fixtureDir, root) {
  * (`<project>/<name>`, wire 1.16) takes nested directories, as record_demo.py writes them; lib/tape.ts frameTapeDir
  * builds the same path in the page, and scripts/mock_mint.mjs reads it there.
  */
-export const frameDir = (id, version) => `frames/${id}/${version}`;
+export const frameDir = (id, version) => {
+  if (typeof id !== "string" || !FRAME_ID.test(id)) {
+    throw new Error(`frame id ${JSON.stringify(id)} is not a safe path segment`);
+  }
+  const v = String(version);
+  if (!FRAME_VERSION.test(v)) {
+    throw new Error(`frame version ${JSON.stringify(version)} is not a safe path segment`);
+  }
+  return `frames/${id}/${v}`;
+};
 
 /** The images and fonts the tape copies beside tape.json. */
 const COPIED = /\.(png|jpe?g|ttf|otf|woff2?)$/i;
@@ -453,14 +484,30 @@ export function buildTape(fixtureDir, { kind, note } = {}) {
   if (problems.length) throw new Error(`refusing to make a public tape, ${problems.length} problem(s)\n  ${problems.join("\n  ")}`);
 
   const health = read("health.json");
-  const drafts = read("drafts.json").items.map((item) => read(`drafts/${item.id}.json`)).reverse(); // the list is newest first
+  const drafts = read("drafts.json").items.map((item) => {
+    safeSegment(item?.id, "draft id");
+    insideFixture(fixtureDir, resolve(fixtureDir, "drafts", `${item.id}.json`), `draft id ${item.id}`);
+    return read(`drafts/${item.id}.json`);
+  }).reverse(); // the list is newest first
   const layouts = {};
-  for (const d of drafts) if (existsSync(join(fixtureDir, "drafts", d.id, "layout.json"))) layouts[d.id] = read(`drafts/${d.id}/layout.json`);
-  const samples = read("samples.json").items.map((job) => read(`samples/${job.id}.json`)).reverse();
+  for (const d of drafts) {
+    safeSegment(d?.id, "draft id");
+    const layoutPath = insideFixture(fixtureDir, resolve(fixtureDir, "drafts", d.id, "layout.json"), `draft id ${d.id}`);
+    if (existsSync(layoutPath)) layouts[d.id] = read(`drafts/${d.id}/layout.json`);
+  }
+  const samples = read("samples.json").items.map((job) => {
+    safeSegment(job?.id, "sample id");
+    insideFixture(fixtureDir, resolve(fixtureDir, "samples", `${job.id}.json`), `sample id ${job.id}`);
+    return read(`samples/${job.id}.json`);
+  }).reverse();
   const frames = read("frames.json");
   // Every frame's overlay is on the tape where the page will ask for it (a project's frame in nested directories).
-  const missing = frames.filter((f) => !existsSync(join(fixtureDir, frameDir(f.frame.id, f.frame.version), "overlay.png")));
-  if (missing.length) throw new Error(`no overlay for frame(s) ${missing.map((f) => `${f.frame.id} v${f.frame.version}`).join(", ")} (want ${frameDir("<id>", "<version>")}/overlay.png)`);
+  const missing = frames.filter((f) => {
+    const rel = frameDir(f?.frame?.id, f?.frame?.version);
+    const overlay = insideFixture(fixtureDir, resolve(fixtureDir, rel, "overlay.png"), `frame ${f.frame.id} v${f.frame.version}`);
+    return !existsSync(overlay);
+  });
+  if (missing.length) throw new Error(`no overlay for frame(s) ${missing.map((f) => `${f.frame.id} v${f.frame.version}`).join(", ")} (want frames/<id>/<version>/overlay.png)`);
   const slotOf = (ref) => frames.find((f) => f.frame.id === ref?.id && f.frame.version === ref?.version)?.frame.texts[BIO_FIT.slot];
   const bios = [
     ...drafts.filter((d) => d.draft.bio).map((d) => ({
