@@ -1,7 +1,7 @@
 // Bombadil specification for the static demo (`make pages`: the tape from fixture/, argus-mint
 // answered in the tab by src/lib/demoMint.ts). argus-ci's reusable bombadil.yml runs it on every PR
 // (.github/workflows/ci.yml, job `bombadil`): Bombadil drives a browser around out/ at random
-// (clicks, typing, scrolling, back/reload) for 3 minutes and checks every property below in each
+// (clicks, typing, scrolling, back/reload) for a minute (45 minutes a night) and checks every property below in each
 // state it reaches (#110).
 //
 // Locally, from web/ (the devDependency carries the Linux and macOS arm64 binaries; it needs a
