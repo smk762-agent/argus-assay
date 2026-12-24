@@ -1,0 +1,7 @@
+# Changes to these need owner review.
+# The review gate itself, and the workflows, which deploy the demo.
+/.github/ @smk762
+/.github/CODEOWNERS @smk762
+# The agent instructions, and the list of what enforces each rule.
+/CLAUDE.md @smk762
+/INVARIANTS.md @smk762
